@@ -172,8 +172,13 @@ and <code>DobotTCP</code> (TCP/IP commands for the E6). To install them on a new
 
 <h3>Step 1 — Calibrate the camera (once, and whenever the camera moves)</h3>
 <pre>cd calibration
-py calibrate_camera.py</pre>
-<p>Jog the robot tip to four spread-out marks on the table (plus, if possible, a fifth check mark between them) and write down X and Y.
+py calibrate_camera_2_0.py      calibration 2.0: the robot shows the points
+py calibrate_camera.py          the original: jog to marks and type their X, Y</pre>
+<p><b>Calibration 2.0</b> moves the cup, pointing down, to 20&nbsp;mm above five fixed points in turn: the corners
+(−296, 113), (−296, 314), (78, 314), (77, 229) and the check point (−110, 240)&nbsp;mm in the middle. The whole tour is checked
+with the robot model first. Place a calibration object under the cup and press Enter to go on to the next point. The robot then goes back to rest,
+the picture is taken, and you click the objects in the same order. Nothing has to be measured or typed.</p>
+<p>With the original script, jog the robot tip to four spread-out marks on the table (plus, if possible, a fifth check mark between them) and write down X and Y.
 Type the numbers, take the picture with the robot out of view, and click the same marks in the same order. The result goes to
 <code>calibration/calibration.json</code>, which every other script reads. The check-point error printed at the end is the accuracy to expect.</p>
 
@@ -230,7 +235,8 @@ py main.py</pre>
 │   ├── robot_interface.py   RealRobot (DobotTCP); ask_yes_no (for the tools)
 │   └── block_alignment.py   turn blocks so the stack is square
 ├── calibration/
-│   ├── calibrate_camera.py  makes calibration.json
+│   ├── calibrate_camera.py  makes calibration.json (points jogged and typed)
+│   ├── calibrate_camera_2_0.py  the same, with the robot showing five fixed points
 │   ├── calibration.json     pixel → mm homography, read by every script
 │   └── calibration_image.jpg
 ├── tools/                   helper scripts (not needed for the task run)
