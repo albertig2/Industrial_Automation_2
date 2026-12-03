@@ -1,16 +1,16 @@
-"""Take pictures with the camera above the table, and read or save image files (OpenCV).
+"""Pictures from the camera above the table, and image files.
 
-cv2.imread / cv2.imwrite fail on paths with letters like "ó", so files are read and
-written through numpy instead.
+cv2.imread and cv2.imwrite fail on paths with letters like "ó", so files go through numpy instead.
 """
+import sys
+
 import cv2
 import numpy as np
 
 import settings
 
 
-def take_picture(camera_index=settings.CAMERA_INDEX, warmup_frames=10):
-    """One BGR picture from the camera. The first frames are thrown away while auto-exposure settles."""
+def take_picture(camera_index=settings.CAMERA_INDEX, warmup_frames=3):
     capture = cv2.VideoCapture(camera_index, cv2.CAP_DSHOW)
     if not capture.isOpened():
         raise RuntimeError(f"Could not open camera {camera_index}: try another index with --camera")
@@ -24,7 +24,6 @@ def take_picture(camera_index=settings.CAMERA_INDEX, warmup_frames=10):
 
 
 def read_image(path):
-    """Read an image file (BGR). Returns None if it cannot be read."""
     try:
         data = np.fromfile(path, dtype=np.uint8)
     except OSError:
@@ -33,8 +32,19 @@ def read_image(path):
 
 
 def save_image(path, image):
-    """Save an image; the format comes from the file extension."""
     ok, data = cv2.imencode("." + str(path).rsplit(".", 1)[-1], image)
     if ok:
         data.tofile(path)
     return ok
+
+
+def get_picture(image_file=None, camera_index=settings.CAMERA_INDEX):
+    if image_file:
+        image = read_image(image_file)
+        if image is None:
+            sys.exit(f"Could not read {image_file}")
+        return image
+    image = take_picture(camera_index)
+    save_image(settings.LAST_IMAGE_FILE, image)
+    print(f"Picture saved to {settings.LAST_IMAGE_FILE}")
+    return image

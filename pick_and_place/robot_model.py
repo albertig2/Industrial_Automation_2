@@ -1,6 +1,5 @@
-"""Model of the Dobot Magician E6 (Peter Corke's Robotics Toolbox) and the safety rules.
+"""Model of the Dobot Magician E6 and the safety rules (Python version of matlab/model.m and limites_seguros.m).
 
-Python version of matlab/model.m and matlab/limites_seguros.m.
 The toolbox works in radians; every function here takes and returns degrees, like the robot.
 """
 import numpy as np
@@ -9,12 +8,11 @@ from spatialmath import SE3
 
 import settings
 
-L1, L2, L3, L4, L5, L6 = 167, 86, 189, 160, 101, 65     # link lengths (mm)
+L1, L2, L3, L4, L5, L6 = 167, 86, 189, 160, 101, 65
 SHOULDER = np.array([0, 0, L1])
 
 
 def build_robot_model():
-    """The E6 as a modified-DH robot, with the suction cup as its tool."""
     h = np.pi / 2
     links = [
         rtb.RevoluteMDH(d=L1, a=0,  alpha=0,  offset=0,  qlim=np.radians([-360, 360])),
@@ -30,21 +28,23 @@ def build_robot_model():
 ROBOT = build_robot_model()
 
 
+def wrap_to_180(angles_deg):
+    return (np.asarray(angles_deg) + 180) % 360 - 180
+
+
 def arm_points(q_deg):
-    """7x3 array: the origins of joint frames 1-6 and the cup tip (mm)."""
-    frames = ROBOT.fkine_all(np.radians(q_deg))     # base frame + one frame per joint
-    joints = np.array([T.t for T in frames])[1:7]
-    cup_tip = ROBOT.fkine(np.radians(q_deg)).t      # includes the tool
-    return np.vstack([joints, cup_tip])
+    """7x3 array: the origins of joints 1-6, then the cup tip."""
+    base_and_joint_frames = ROBOT.fkine_all(np.radians(q_deg))
+    joint_origins = np.array([frame.t for frame in base_and_joint_frames])[1:7]
+    cup_tip = ROBOT.fkine(np.radians(q_deg)).t
+    return np.vstack([joint_origins, cup_tip])
 
 
 def flange_position(q_deg):
-    """Flange position (mm) for joint angles q, as the robot reports it with tool 0."""
     return arm_points(q_deg)[5]
 
 
 def broken_safety_rules(q_deg):
-    """List of the safety rules a pose breaks. An empty list means the pose is safe."""
     q_deg = np.asarray(q_deg, dtype=float)
     points = arm_points(q_deg)
     joints_and_link_middles = np.vstack([points[:6], (points[:-1] + points[1:]) / 2])
@@ -56,47 +56,44 @@ def broken_safety_rules(q_deg):
     broken = []
     if np.any(q_deg < low) or np.any(q_deg > high):
         broken.append("joint limit")
-    if np.any(joints_and_link_middles[:, 2] < settings.TABLE_Z + settings.ARM_CLEARANCE):
+    if np.any(joints_and_link_middles[:, 2] < settings.TABLE_Z + settings.ARM_CLEARANCE_ABOVE_MAT):
         broken.append("arm too close to the mat")
-    if cup_tip[2] < settings.TABLE_Z + settings.CUP_CLEARANCE:
+    if cup_tip[2] < settings.TABLE_Z + settings.CUP_CLEARANCE_ABOVE_MAT:
         broken.append("cup inside the mat")
     if cup_tip[2] > settings.MAX_CUP_HEIGHT:
         broken.append("cup too high")
-    if (np.hypot(wrist[0], wrist[1]) < settings.MIN_RADIUS
+    if (np.hypot(wrist[0], wrist[1]) < settings.MIN_WRIST_RADIUS
             or np.any(np.hypot(flange_and_cup[:, 0], flange_and_cup[:, 1]) < settings.MIN_CUP_RADIUS)):
         broken.append("too close to the base")
-    if np.linalg.norm(cup_tip - SHOULDER) > settings.MAX_REACH:
+    if np.linalg.norm(cup_tip - SHOULDER) > settings.MAX_REACH_FROM_SHOULDER:
         broken.append("out of reach")
     return broken
 
 
 def find_safe_joint_angles(x, y, z, q_seed=None, attempts=30):
-    """Joint angles (degrees) that put the flange at (x, y, z) with the cup pointing down.
+    """Joint angles that put the flange at (x, y, z) with the cup pointing down.
 
-    Inverse kinematics is tried from q_seed first (keeps the arm in the same
-    configuration along a path), then from random starts.
-    Returns (q, []) when a safe solution is found, otherwise (None, reasons).
+    Returns (q, []) for a safe solution, otherwise (None, reasons).
     """
-    cup_tip_target = SE3(x, y, z - settings.TOOL_LENGTH) * SE3.Rx(np.pi)   # tool z-axis pointing down
+    cup_tip_pointing_down = SE3(x, y, z - settings.TOOL_LENGTH) * SE3.Rx(np.pi)
     ignore_turn_about_z = [1, 1, 1, 1, 1, 0]
     random = np.random.default_rng(0)
     reasons = ["no joint angles reach it with the cup pointing down"]
     for attempt in range(attempts):
         if attempt == 0 and q_seed is not None:
-            # from the seed only, with time to converge: the solver's own random restarts
-            # can land in the mirrored arm configuration, which a path check reports as a flip
-            solution = ROBOT.ikine_LM(cup_tip_target, q0=np.radians(q_seed), mask=ignore_turn_about_z,
+            # No random restarts from the seed: they can land in the mirrored arm configuration,
+            # which the path check would then report as a flip
+            solution = ROBOT.ikine_LM(cup_tip_pointing_down, q0=np.radians(q_seed), mask=ignore_turn_about_z,
                                       joint_limits=True, ilimit=300, slimit=1)
         else:
-            solution = ROBOT.ikine_LM(cup_tip_target, q0=random.uniform(-np.pi, np.pi, 6),
+            solution = ROBOT.ikine_LM(cup_tip_pointing_down, q0=random.uniform(-np.pi, np.pi, 6),
                                       mask=ignore_turn_about_z, joint_limits=True)
         if not solution.success:
             continue
-        q = (np.degrees(solution.q) + 180) % 360 - 180          # wrap to [-180, 180)
+        q = wrap_to_180(np.degrees(solution.q))
         if q_seed is not None:
-            # J1 can turn ±360: take the J1 angle nearest the seed, so a path that crosses
-            # ±180 keeps turning the same way instead of looking like a 360 degree flip
-            q[0] = q_seed[0] + (q[0] - q_seed[0] + 180) % 360 - 180
+            # J1 can turn ±360, so stay near the seed; otherwise crossing ±180 would look like a flip
+            q[0] = q_seed[0] + wrap_to_180(q[0] - q_seed[0])
         reasons = broken_safety_rules(q)
         if not reasons:
             return q, []

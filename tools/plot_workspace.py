@@ -17,7 +17,6 @@ import settings     # noqa: E402
 
 
 def sample_workspace(samples=20000, seed=1):
-    """Cup positions for random safe-range joint angles, and a mask: passes every safety rule."""
     random = np.random.default_rng(seed)
     low, high = np.array(settings.SAFE_JOINT_LIMITS).T
     cup_positions = np.zeros((samples, 3))

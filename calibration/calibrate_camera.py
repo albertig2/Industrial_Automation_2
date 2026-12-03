@@ -1,15 +1,15 @@
 """Camera-to-robot calibration: find the homography that turns pixels into table millimetres.
 
-How to use:
-  1. Jog the robot tip to 4 marked points on the table (spread out, e.g. the corners of
-     a sheet) and, if possible, a fifth check point inside them. Write down X and Y.
-  2. Run:  py calibrate_camera.py              (or --image file.jpg to use a saved picture)
-  3. Type the robot X, Y of each point, e.g.  55, 350   (Enter skips point 5)
-  4. Move the robot out of the camera view; a picture is taken.
-  5. Click the points in the same order.
-       Backspace or right-click: undo    Enter: accept    Esc: cancel
+How to use it:
+  1. Jog the robot tip to 4 marked points spread over the table (the corners of a sheet work
+     well) and, if you can, a fifth check point between them. Write down each X and Y.
+  2. Run py calibrate_camera.py, or add --image file.jpg to use a saved picture.
+  3. Type the robot X, Y of each point, for example 55, 350. Enter skips point 5.
+  4. Move the robot out of the camera's view; a picture is taken.
+  5. Click the points in the same order. Backspace or right-click undoes, Enter accepts
+     and Esc cancels.
   6. The errors are printed and the result is saved to calibration.json, which
-     pick_and_place/coordinates.py reads. Then click anywhere to test (Esc to finish).
+     pick_and_place/coordinates.py reads. Then click anywhere to test it, and Esc to finish.
 
 With a fifth point, points 1-4 are fitted alone and the check point is predicted:
 its error shows how accurate the calibration is between the points.
@@ -26,7 +26,7 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "pick_and_place"))
-import camera                                       # noqa: E402  (shared library modules)
+import camera  # noqa: E402
 import settings                                     # noqa: E402
 from coordinates import pixel_to_robot              # noqa: E402
 

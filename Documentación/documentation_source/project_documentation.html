@@ -61,7 +61,9 @@ A camera above the table finds the blocks. Our blocks are nine dice glued togeth
       the Robotics Toolbox model of the arm (joint limits, clearance to the mat, keep-out zone around the base, reach)
       <i>before the robot moves at all</i>.</li>
   <li><b>Path following.</b> The robot follows the planned paths, one straight line (MovL) at a time, and every arrival is checked with the measured pose.
-      For each block: go above it, down, vacuum on, up, across to the stack, down, vacuum off.</li>
+      For each block: go above it, down, vacuum on, up, check the vacuum sensor, across to the stack, down, vacuum off.</li>
+  <li><b>Retry.</b> If the vacuum sensor shows the block was not lifted, the robot goes back to rest, takes a new picture, leaves out the
+      blocks already stacked, plans again and carries on (at most 3 failed picks).</li>
   <li><b>Back to rest.</b> At the end the robot returns to the rest pose, and a plot shows how closely it followed the reference.</li>
 </ol>
 <p>The three parts of the exam map onto the project like this:</p>
@@ -86,7 +88,7 @@ the program stops with the reason, and the robot has not left the rest pose.</p>
   <style>.box{fill:#e8eef4;stroke:#0b3d5c;stroke-width:1.3} .chk{fill:#fff8e1;stroke:#b08000;stroke-width:1.3} .run{fill:#e8f5e9;stroke:#2e7d32;stroke-width:1.3} .t{font-weight:600} .s{fill:#444;font-size:10.5px} line{stroke:#0b3d5c;stroke-width:1.4;marker-end:url(#arrow)}</style>
   <rect class="box" x="150" y="8" width="360" height="40" rx="6"/>
   <text x="330" y="25" text-anchor="middle" class="t">connect_to_robot()  →  move to rest pose</text>
-  <text x="330" y="40" text-anchor="middle" class="s">FakeRobot (simulation) or RealRobot (--robot); MovJ to the rest joint angles</text>
+  <text x="330" y="40" text-anchor="middle" class="s">asks first, connects to the E6; MovJ to the rest joint angles</text>
   <line x1="330" y1="48" x2="330" y2="66"/>
   <rect class="box" x="150" y="68" width="360" height="40" rx="6"/>
   <text x="330" y="85" text-anchor="middle" class="t">get_picture()  →  vision.find_blocks()</text>
@@ -98,12 +100,12 @@ the program stops with the reason, and the robot has not left the rest pose.</p>
   <line x1="330" y1="168" x2="330" y2="186"/>
   <rect class="chk" x="150" y="188" width="360" height="40" rx="6"/>
   <text x="330" y="205" text-anchor="middle" class="t">stop_if_blocks_are_wrong()</text>
-  <text x="330" y="220" text-anchor="middle" class="s">right number of blocks, not on the stack spot</text>
+  <text x="330" y="220" text-anchor="middle" class="s">right number of blocks (the stack itself left out)</text>
   <line x1="330" y1="228" x2="330" y2="246"/>
   <rect class="chk" x="110" y="248" width="440" height="78" rx="6"/>
   <text x="330" y="265" text-anchor="middle" class="t">plan_task()  — every pose checked before anything moves</text>
   <text x="330" y="282" text-anchor="middle" class="s">joint move rest → above stack (checked with jtraj)</text>
-  <text x="330" y="297" text-anchor="middle" class="s">for each block k: path to block, vacuum on, path to stack level k, vacuum off</text>
+  <text x="330" y="297" text-anchor="middle" class="s">for each block k: path to block, vacuum on, lift, check held, on to stack level k, vacuum off</text>
   <text x="330" y="312" text-anchor="middle" class="s">path back above stack, joint move to rest — each path: up, across, down</text>
   <line x1="330" y1="326" x2="330" y2="344"/>
   <rect class="box" x="150" y="346" width="360" height="40" rx="6"/>
@@ -118,7 +120,7 @@ the program stops with the reason, and the robot has not left the rest pose.</p>
   <line x1="330" y1="484" x2="330" y2="502"/>
   <rect class="box" x="150" y="504" width="360" height="40" rx="6"/>
   <text x="330" y="521" text-anchor="middle" class="t">back at the rest pose</text>
-  <text x="330" y="536" text-anchor="middle" class="s">vacuum switched off in any case, also after an error</text>
+  <text x="330" y="536" text-anchor="middle" class="s">block not lifted → new picture and plan for the rest</text>
   <text x="580" y="290" class="s" fill="#b08000">unsafe →</text>
   <text x="580" y="304" class="s" fill="#b08000">stop, robot</text>
   <text x="580" y="318" class="s" fill="#b08000">has not moved</text>
@@ -128,18 +130,16 @@ the program stops with the reason, and the robot has not left the rest pose.</p>
 
 <h3>The task as a list of steps</h3>
 <p><code>plan_task()</code> returns the whole task as a simple list of <code>(action, value)</code> steps, and <code>run_task()</code> carries them out in order.
-Planning and execution are separate, so the full plan can be checked and plotted before anything moves. For three blocks the list is (each extra block adds two paths):</p>
-<pre>joint move to pose     above the stack (MovJ, robot finds the joint angles)
-follow path            above stack → up/across/down → block 1          vacuum on
-follow path            block 1 → up/across/down → stack level 0        vacuum off
-follow path            stack → block 2                                 vacuum on
-follow path            block 2 → stack level 1                         vacuum off
-follow path            stack → block 3                                 vacuum on
-follow path            block 3 → stack level 2                         vacuum off
-follow path            stack → above the stack
-joint move to angles   rest pose (MovJ)</pre>
+Planning and execution are separate, so the full plan can be checked and plotted before anything moves. For each block the list has:</p>
+<pre>follow path            stack → up/across/down → block k                vacuum on
+follow path            block k → straight up
+check block is held    vacuum sensor (tool DI); if not: up to above the stack, rest pose, new picture
+follow path            across/down → stack level k                     vacuum off</pre>
+<p>It starts with a joint move (MovJ) from rest to above the stack and ends with the path back above the stack and a joint move to rest.
+If the block was not lifted, the way back to rest uses only lines that were already checked: the line across to above the stack is
+part of the carry path, and the joint move from there to rest is the last move of the plan.</p>
 <p>Every path has the same shape: <b>straight up</b> to the travel height <code>TRAVEL_Z</code> (flange), <b>across</b>
-at that height, swinging around the base, and <b>straight down</b> onto the goal. Vertical moves next to the blocks mean the cup and a carried block never slide sideways
+at that height, and <b>straight down</b> onto the goal. Vertical moves next to the blocks mean the cup and a carried block never slide sideways
 into the other blocks or into the stack. The travel height is computed from the parameters, so that a carried block always passes 20&nbsp;mm
 above a full stack:</p>
 <div class="math">z<sub>travel</sub> = max( z<sub>travel,min</sub>, &nbsp; z<sub>table</sub> + N·h<sub>block</sub> + L<sub>tool</sub> + 20&nbsp;mm )</div>
@@ -194,16 +194,12 @@ Then every block is turned while it is carried. When it is false, blocks keep th
 The fixed values (robot IP, tool length, table height, safety limits) are in <code>settings.py</code>, which reads the JSON file.
 The block size and the rest pose must be checked in the lab before the first real run (see section&nbsp;6).</p>
 
-<h3>Step 3 — Run in simulation (default, no robot needed)</h3>
+<h3>Step 3 — Run on the robot</h3>
 <pre>cd pick_and_place
-py main.py                       picture from camera 1, fake robot
+py main.py                       picture from camera 1
 py main.py --image photo.jpg     use a saved picture instead</pre>
-<p>Everything runs except the robot: vision, coordinates, the full plan with every safety check, and the task steps against a <code>FakeRobot</code>
-that arrives exactly where it is sent. Close each plot window to continue.</p>
-
-<h3>Step 4 — Run on the real robot</h3>
-<pre>py main.py --robot</pre>
-<p>The program asks before the first movement (to the rest pose) and again before the task starts, after the plan has been shown.
+<p>The program asks before the first movement (to the rest pose) and again before the task starts, after the found blocks
+and the planned paths have been shown (close each plot window to continue). Answer anything but <b>y</b> to stop without the task running.
 Keep the emergency stop at hand. The vacuum is always switched off at the end, even after an error or Ctrl+C.</p>
 <p>The robot must be in <b>TCP/IP mode</b>. Using DobotStudio Pro (for example to jog the robot) can switch it to another mode. The program then stops with
 <i>“The robot is not in TCP/IP mode”</i>. In DobotStudio Pro choose <b>Switch mode → TCP → Confirm</b> and run again.</p>
@@ -211,29 +207,30 @@ Keep the emergency stop at hand. The vacuum is always switched off at the end, e
 <h3>Helper scripts (tools/)</h3>
 <table>
 <tr><th>Command (run in <code>tools/</code>)</th><th>What it does</th></tr>
-<tr><td><code>py trajectory_demo.py --goal X Y Z [--start X Y Z] [--robot]</code></td><td>Part 2 on its own: rest → start (joint move) → safe up/across/down path to the goal.</td></tr>
-<tr><td><code>py plot_workspace.py</code></td><td>Part 1 in Python: samples 20&nbsp;000 random joint angles and draws the reachable, safe and task-area workspace, and the robot at rest.</td></tr>
-<tr><td><code>py move_to_clicked_points.py --z Z [--suction] [--robot]</code></td><td>Click points in a picture; the robot visits them (or carries something from point 1 to 2, 3 to 4, … with <code>--suction</code>). For testing the calibration and heights.</td></tr>
-<tr><td><code>py suction_test.py 3</code></td><td>Vacuum on for 3 seconds, then off. The robot does not move.</td></tr>
+<tr><td><code>py trajectory_demo.py --goal X Y Z [--start X Y Z]</code></td><td>Part 2 on its own: rest → start (joint move) → safe up/across/down path to the goal.</td></tr>
+<tr><td><code>py plot_workspace.py</code></td><td>Part 1 in Python: samples 20&nbsp;000 random joint angles and draws the reachable and the safe workspace, and the robot at rest.</td></tr>
+<tr><td><code>py move_to_clicked_points.py --z Z [--suction]</code></td><td>Click points in a picture; the robot visits them (or carries something from point 1 to 2, 3 to 4, … with <code>--suction</code>). For testing the calibration and heights.</td></tr>
+<tr><td><code>py suction_test.py 3</code></td><td>Vacuum on for 3 seconds, then off, printing both tool inputs with the vacuum off and on: run it with and without a block on the cup to find the vacuum sensor's input. The robot does not move.</td></tr>
 <tr><td><code>py read_robot_state.py</code></td><td>Read-only: prints the joint angles and pose reported by the robot, next to the flange position the model computes from the same angles.</td></tr>
 </table>
-<p>Every script without <code>--robot</code> runs in simulation, so nothing moves by accident.</p>
+<p>Every script that moves the robot plans and checks the whole motion first, shows it, and asks before anything moves.</p>
 
 <!-- ============================================================ -->
 <h2>4. File structure</h2>
 <pre>TP final/
 ├── pick_and_place/          the main task: one module per job, used like libraries
-│   ├── main.py              entry point: the whole flow, top to bottom
+│   ├── main.py              entry point: the whole flow, top to bottom (no functions)
+│   ├── task.py              leave_out_the_stack, stop_if_blocks_are_wrong, plan_task, run_task
 │   ├── parameters.json      task parameters: blocks, stack position/orientation, motion, vision
 │   ├── settings.py          reads parameters.json; fixed robot, table and safety values
-│   ├── camera.py            take_picture, read_image, save_image                (OpenCV)
-│   ├── vision.py            find_blocks, show_found_blocks                      (Machine Vision Toolbox)
+│   ├── camera.py            take_picture, read_image, save_image, get_picture   (OpenCV)
+│   ├── vision.py            find_blocks, print_found_blocks, show_found_blocks  (Machine Vision Toolbox)
 │   ├── coordinates.py       load_calibration, pixel_to_robot                    (OpenCV homography)
 │   ├── robot_model.py       E6 model, arm_points, broken_safety_rules,
 │   │                        find_safe_joint_angles                              (Robotics Toolbox)
 │   ├── trajectory.py        plan_path, points_along_path, check_path_is_safe,
 │   │                        follow_path, plot_planned_paths
-│   ├── robot_interface.py   RealRobot (DobotTCP) and FakeRobot, same methods
+│   ├── robot_interface.py   RealRobot (DobotTCP); connect_to_robot, ask_yes_no
 │   └── block_alignment.py   optional: turn blocks so the stack is square
 ├── calibration/
 │   ├── calibrate_camera.py  makes calibration.json
@@ -250,12 +247,14 @@ so they use the same modules and the same <code>settings.py</code>. Each piece o
 
 <table>
 <tr><th>Module</th><th>Main functions</th><th>Responsibility</th></tr>
-<tr><td>main.py</td><td>main, plan_task, run_task</td><td>The order of the task; planning separated from running.</td></tr>
-<tr><td>vision.py</td><td>green_mat_mask, find_blocks, show_found_blocks</td><td>Pixels in, block centres (and edge angle) out.</td></tr>
+<tr><td>main.py</td><td>(none: only the flow)</td><td>The order of the task, top to bottom.</td></tr>
+<tr><td>task.py</td><td>leave_out_the_stack, stop_if_blocks_are_wrong, plan_task, run_task</td><td>Checks the blocks found; planning separated from running.</td></tr>
+<tr><td>camera.py</td><td>take_picture, read_image, save_image, get_picture</td><td>The picture: from the camera or from a file.</td></tr>
+<tr><td>vision.py</td><td>green_mat_mask, find_blocks, print_found_blocks, show_found_blocks</td><td>Pixels in, block centres (and edge angle) out.</td></tr>
 <tr><td>coordinates.py</td><td>load_calibration, pixel_to_robot</td><td>Pixels → robot mm.</td></tr>
 <tr><td>robot_model.py</td><td>build_robot_model, arm_points, broken_safety_rules, find_safe_joint_angles</td><td>Kinematics and the safety rules.</td></tr>
 <tr><td>trajectory.py</td><td>cup_down_pose, plan_path, points_along_path, plan_joint_move, check_path_is_safe, follow_path</td><td>Part 2: planning, collision checking, path following, plot.</td></tr>
-<tr><td>robot_interface.py</td><td>RealRobot / FakeRobot: move_to_joint_angles, move_to_pose, move_in_straight_line, read_pose, set_vacuum</td><td>The only place that talks to the robot.</td></tr>
+<tr><td>robot_interface.py</td><td>connect_to_robot, ask_yes_no; RealRobot: move_to_joint_angles, move_to_pose, move_in_straight_line, read_pose, set_vacuum, is_holding_block</td><td>The only place that talks to the robot.</td></tr>
 <tr><td>block_alignment.py</td><td>rotation_to_square_the_stack</td><td>Optional feature, switched on with <code>"square_the_stack": true</code> in parameters.json.</td></tr>
 </table>
 
@@ -356,10 +355,9 @@ so the angle is measured in the robot frame, correct even though the camera is s
 
 <h3>5.8 Trajectory planning: waypoints and straight lines</h3>
 <p>Every path is a chain of straight lines in Cartesian space (<code>plan_path</code>): from the start straight up to
-<code>TRAVEL_Z</code>, across to the point above the goal, and straight down to the goal. The move across (<code>move_across</code>) swings
-around the base: the angle about the base axis and the distance from it change evenly from start to end, the shorter way round,
-with one straight line per 10° of turn. A straight line across could cut close to the base on its way to a block on the other side;
-this way the cup never comes closer to the base than the nearer of its two ends. A straight line between two poses is</p>
+<code>TRAVEL_Z</code>, one straight line across to the point above the goal, and straight down to the goal.
+The working area lies away from the base, so the line across never comes near it; every point is still checked against the
+base keep-out, and a path that broke it would stop the plan before anything moves. A straight line between two poses is</p>
 <div class="math">p(s) = p<sub>0</sub> + s · (p<sub>1</sub> − p<sub>0</sub>), &nbsp;&nbsp; 0 ≤ s ≤ 1</div>
 <p>For the collision check, the lines are sampled every 2&nbsp;mm (<code>points_along_path</code>) and every sample must pass the safety rules
 with a continuous joint solution (section&nbsp;5.2). Orientation is interpolated the same way, so if the stack is squared,
@@ -392,7 +390,9 @@ it streams packets all the time, and unread packets pile up, so the first packet
 F = Δp · A. For example, a 20&nbsp;mm cup at Δp = 50&nbsp;kPa holds about 50&nbsp;000 · π · 0.01² ≈ 16&nbsp;N, far more than a dice tile weighs
 (a few tens of grams, well under 1&nbsp;N). The cup must seal, so it presses 2&nbsp;mm onto the top face and waits 1&nbsp;s before lifting.
 After the vacuum is switched off it waits 0.5&nbsp;s so the block drops free before the cup lifts. The pips on the dice are small dents, and
-the centre die can have one under the cup. If the grip proves unreliable, a sheet of paper glued on top of each block (planned anyway for colours) gives a flat sealing surface.</p>
+the centre die can have one under the cup. If the grip proves unreliable, a sheet of paper glued on top of each block (planned anyway for colours) gives a flat sealing surface.
+A separate vacuum sensor on a tool digital input (<code>VACUUM_SENSOR_TOOL_INPUT</code>) only reads 1 when the cup has sealed on a block.
+It is read once the block has been lifted to the travel height; if the block is not held, the robot starts again from a new picture.</p>
 
 <!-- ============================================================ -->
 <h2>6. Lab checklist and known limits</h2>
@@ -406,13 +406,12 @@ chosen with the model (cup at about (221, −126, 179)&nbsp;mm, beside the mat).
 <li><b>block_height_mm</b> and <b>block_width_mm</b>: measure the blocks (now 25&nbsp;mm and 40&nbsp;mm). The height sets how far the
 cup goes down; the width sets how far blocks must lie from the stack position (the program stops if a block lies on the stack spot).</li>
 <li><b>position_xy_mm</b> of the stack: (100, 250)&nbsp;mm is accepted by the model at travel height and at every level of the stack.
-Check a new position by running the simulation: the plan stops with the reason if any pose of any path is unsafe.</li>
+Check a new position by running <code>main.py</code> and answering <b>n</b> before the task starts: the plan stops with the reason if any pose of any path is unsafe.</li>
 <li><b>VACUUM_TOOL_OUTPUT</b> (in <code>settings.py</code>): test with <code>tools/suction_test.py</code>.</li>
 <li>Start with a low <code>robot_speed_percent</code> (20&nbsp;%) and raise it once the task runs reliably.</li>
 <li>Optional: set <code>"square_the_stack": true</code> and choose <code>orientation_deg</code>. If the blocks turn the wrong way, set <code>TURN_DIRECTION = −1</code> in <code>block_alignment.py</code>.</li>
 </ol></div>
-<div class="safe"><b>What has been tested.</b> Vision on a real camera-1 picture, the full plan with every safety check, and the task steps
-against the fake robot. On the real robot: the move to the rest pose, the joint move above the stack, the pose reading with <code>GetPose</code>,
+<div class="safe"><b>What has been tested.</b> Vision on a real camera-1 picture, and the full plan with every safety check. On the real robot: the move to the rest pose, the joint move above the stack, the pose reading with <code>GetPose</code>,
 and that the firmware rejects ServoP/ServoJ. The MovL paths use the same commands as the earlier lab scripts, but the full task has not yet run on the robot.</div>
 <p><b>Known limits.</b> Blocks may lie anywhere the camera sees, as long as every path to them passes the safety rules
 (the plan says which point fails and why). They must not touch each other, because touching blocks merge into one blob.

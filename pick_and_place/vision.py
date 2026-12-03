@@ -1,9 +1,7 @@
-"""Find the blocks on the green cutting mat (Peter Corke's Machine Vision Toolbox).
+"""Find the blocks on the green cutting mat (Machine Vision Toolbox).
 
-Idea: the mat is the only large green, saturated area. Everything on the mat that is
-not green (white dice, black pips, coloured paper) is an object. Small things (the
-white grid lines) are removed, holes (the pips) are filled, and the blobs that have
-the size of a block are the blocks.
+The mat is the largest green area, so anything on it that isn't green is an object. Blobs
+of block size, after the grid lines are removed and the pips filled, are the blocks.
 """
 from typing import NamedTuple
 
@@ -15,14 +13,13 @@ import settings
 
 
 class BlockInImage(NamedTuple):
-    u: float            # centre, pixels of the full image
+    u: float
     v: float
-    angle: float        # rotation of the block's edges in the image (degrees)
-    area: float         # pixels
+    angle: float
+    area: float
 
 
 def green_mat_mask(image):
-    """True where the pixel has the hue and saturation of the mat."""
     hsv = image.colorspace("hsv")
     hue, saturation = hsv.plane("h"), hsv.plane("s")
     low, high = settings.MAT_HUE_RANGE
@@ -30,7 +27,6 @@ def green_mat_mask(image):
 
 
 def find_blocks(image_bgr):
-    """Blocks found on the mat, largest first (at most NUMBER_OF_BLOCKS)."""
     image = Image(image_bgr, colororder="BGR")
     green = green_mat_mask(image)
 
@@ -39,17 +35,22 @@ def find_blocks(image_bgr):
     not_green_on_mat = (~green).roi([u_min, u_max, v_min, v_max])
 
     square = np.ones((settings.CLEANUP_SIZE, settings.CLEANUP_SIZE))
-    objects = not_green_on_mat.open(square).close(square)   # remove grid lines, fill the pips
+    objects_without_grid_lines_or_pips = not_green_on_mat.open(square).close(square)
 
-    blobs = objects.blobs().filter(area=settings.BLOCK_AREA_PIXELS, touch=False)  # touching = mat edge
+    blobs = objects_without_grid_lines_or_pips.blobs().filter(area=settings.BLOCK_AREA_PIXELS, touch=False)
     blobs = blobs.sort(by="area", reverse=True)[:settings.NUMBER_OF_BLOCKS]
     return [BlockInImage(u=float(blob.uc + u_min), v=float(blob.vc + v_min),
                          angle=float(blob.MER[4]), area=float(blob.area))
             for blob in blobs]
 
 
+def print_found_blocks(robot_positions):
+    print(f"Found {len(robot_positions)} block(s):")
+    for number, (x, y) in enumerate(robot_positions, start=1):
+        print(f"  {number}: X = {x:7.1f} mm, Y = {y:7.1f} mm")
+
+
 def show_found_blocks(image_bgr, blocks, robot_positions):
-    """Show the picture with every block marked, numbered and labelled with its robot position."""
     Image(image_bgr, colororder="BGR").disp(title=f"{len(blocks)} block(s) found")
     for number, (block, (x, y)) in enumerate(zip(blocks, robot_positions), start=1):
         plt.plot(block.u, block.v, "r+", markersize=18, markeredgewidth=2)
