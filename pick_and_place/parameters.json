@@ -1,0 +1,28 @@
+{
+  "blocks": {
+    "number_of_blocks": 4,
+    "block_height_mm": 11,
+    "block_width_mm": 40,
+    "press_depth_mm": 4,
+    "grip_time_s": 1.0,
+    "release_time_s": 0.5
+  },
+  "stack": {
+    "position_xy_mm": [-112, 250],
+    "square_the_stack": true,
+    "orientation_deg": 0,
+    "release_gap_mm": 5
+  },
+  "motion": {
+    "rest_joint_angles_deg": [-10, 5, -110, 15, 90, 0],
+    "min_travel_height_mm": 170,
+    "robot_speed_percent": 20
+  },
+  "vision": {
+    "camera_index": 1,
+    "block_area_pixels": [300, 5000],
+    "mat_hue_range": [60, 110],
+    "mat_min_saturation": 50,
+    "cleanup_size_pixels": 5
+  }
+}

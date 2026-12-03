@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pick and place with the Dobot Magician E6 — project documentation</title>
+<style>
+  @page { size: A4; margin: 18mm 17mm 18mm 17mm; }
+  body { font-family: "Segoe UI", Calibri, Arial, sans-serif; font-size: 10.5pt; line-height: 1.45; color: #1d1d1f; }
+  h1 { font-size: 22pt; margin: 0 0 4pt 0; color: #0b3d5c; }
+  h2 { font-size: 15pt; color: #0b3d5c; border-bottom: 1.5px solid #0b3d5c; padding-bottom: 2pt; margin-top: 22pt; break-after: avoid; }
+  h3 { font-size: 12pt; color: #12507a; margin: 14pt 0 4pt 0; break-after: avoid; }
+  p { margin: 4pt 0 6pt 0; text-align: justify; }
+  .subtitle { color: #555; font-size: 11pt; margin-bottom: 14pt; }
+  code, pre { font-family: Consolas, "Courier New", monospace; font-size: 9pt; }
+  code { background: #f1f3f5; padding: 0 3px; border-radius: 3px; }
+  pre { background: #f6f8fa; border: 1px solid #dde2e7; border-radius: 4px; padding: 7pt 9pt; white-space: pre-wrap; break-inside: avoid; margin: 6pt 0; }
+  table { border-collapse: collapse; width: 100%; margin: 6pt 0 10pt 0; font-size: 9.5pt; break-inside: avoid; }
+  th, td { border: 1px solid #c9d1d9; padding: 3pt 6pt; vertical-align: top; text-align: left; }
+  th { background: #e8eef4; }
+  figure { margin: 8pt 0 12pt 0; text-align: center; break-inside: avoid; }
+  figure img { max-width: 100%; }
+  figcaption { font-size: 9pt; color: #555; margin-top: 3pt; }
+  .math { font-family: "Cambria Math", Cambria, "Times New Roman", serif; font-size: 11pt; text-align: center; margin: 6pt 0; }
+  .note { background: #fff8e1; border-left: 4px solid #f0b400; padding: 5pt 9pt; margin: 8pt 0; break-inside: avoid; }
+  .safe { background: #e8f5e9; border-left: 4px solid #2e7d32; padding: 5pt 9pt; margin: 8pt 0; break-inside: avoid; }
+  ol li, ul li { margin-bottom: 2pt; }
+  .page-break { break-before: page; }
+  .toc { columns: 2; font-size: 10pt; }
+  .toc p { margin: 1pt 0; }
+</style>
+</head>
+<body>
+
+<h1>Pick and place with the Dobot Magician E6</h1>
+<div class="subtitle">22.90 Automación Industrial — Examen Final, December 2026<br>
+Program documentation: what it does, its logical flow, how to run it, how the files are organised, and the theory behind it.</div>
+
+<div class="toc">
+<p>1. What the program does</p>
+<p>2. Logical flow</p>
+<p>3. How to run it</p>
+<p>4. File structure</p>
+<p>5. Theory</p>
+<p>6. Lab checklist and known limits</p>
+</div>
+
+<!-- ============================================================ -->
+<h2>1. What the program does</h2>
+<p>The exam asks for a system that makes the Dobot Magician E6 pick up three blocks lying at random
+positions on the cutting mat and stack them in a corner, one on top of the other, without any collision.
+The number of blocks, their size and the stack position are parameters in <code>pick_and_place/parameters.json</code>; the program is
+currently set up for <b>four blocks of 25&nbsp;mm</b>.
+A camera above the table finds the blocks. Our blocks are nine dice glued together as a 3&times;3&times;1 tile
+(about 40&nbsp;mm square and one die high). They are lifted with a vacuum suction cup.</p>
+<p>The program in <code>pick_and_place/</code> does the whole task in one run:</p>
+<ol>
+  <li><b>Rest pose.</b> The robot moves to a fixed set of joint angles (the rest pose) that keeps the arm out of the camera view.</li>
+  <li><b>Vision.</b> The program takes a picture and finds the blocks as blobs that are not green on the green mat.</li>
+  <li><b>Coordinates.</b> The calibration (a homography) turns each block centre from pixels into robot millimetres.</li>
+  <li><b>Planning and collision check.</b> Every move of the whole task is planned in advance. Every point of every path is checked with
+      the Robotics Toolbox model of the arm (joint limits, clearance to the mat, keep-out zone around the base, reach)
+      <i>before the robot moves at all</i>.</li>
+  <li><b>Path following.</b> The robot follows the planned paths, one straight line (MovL) at a time, and every arrival is checked with the measured pose.
+      For each block: go above it, down, vacuum on, up, across to the stack, down, vacuum off.</li>
+  <li><b>Back to rest.</b> At the end the robot returns to the rest pose, and a plot shows how closely it followed the reference.</li>
+</ol>
+<p>The three parts of the exam map onto the project like this:</p>
+<table>
+  <tr><th>Exam part</th><th>Where it is</th></tr>
+  <tr><td>Part 1: DH model, symbolic model, safe limits, workspace</td><td><code>matlab/</code> (model.m, modelo_simbolico.m, limites_seguros.m); the same model in Python in
+      <code>pick_and_place/robot_model.py</code>, workspace plot in <code>tools/plot_workspace.py</code></td></tr>
+  <tr><td>Part 2: trajectory control from a start to an end point avoiding collisions; rest pose</td><td><code>pick_and_place/trajectory.py</code> and <code>robot_interface.py</code>;
+      run on its own with <code>tools/trajectory_demo.py</code>; rest pose in <code>parameters.json</code> (<code>rest_joint_angles_deg</code>)</td></tr>
+  <tr><td>Part 3: vision system and the full pick-and-place task</td><td><code>pick_and_place/vision.py</code>, <code>coordinates.py</code>, <code>main.py</code>; calibration in <code>calibration/</code></td></tr>
+</table>
+
+<!-- ============================================================ -->
+<h2>2. Logical flow</h2>
+<p><code>main.py</code> reads from top to bottom in the same order as the task. One rule shapes the program:
+<b>plan everything first, check everything, and only then move</b>. If any pose of any path breaks a safety rule,
+the program stops with the reason, and the robot has not left the rest pose.</p>
+
+<figure>
+<svg width="660" height="560" viewBox="0 0 660 560" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial" font-size="12">
+  <defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#0b3d5c"/></marker></defs>
+  <style>.box{fill:#e8eef4;stroke:#0b3d5c;stroke-width:1.3} .chk{fill:#fff8e1;stroke:#b08000;stroke-width:1.3} .run{fill:#e8f5e9;stroke:#2e7d32;stroke-width:1.3} .t{font-weight:600} .s{fill:#444;font-size:10.5px} line{stroke:#0b3d5c;stroke-width:1.4;marker-end:url(#arrow)}</style>
+  <rect class="box" x="150" y="8" width="360" height="40" rx="6"/>
+  <text x="330" y="25" text-anchor="middle" class="t">connect_to_robot()  →  move to rest pose</text>
+  <text x="330" y="40" text-anchor="middle" class="s">FakeRobot (simulation) or RealRobot (--robot); MovJ to the rest joint angles</text>
+  <line x1="330" y1="48" x2="330" y2="66"/>
+  <rect class="box" x="150" y="68" width="360" height="40" rx="6"/>
+  <text x="330" y="85" text-anchor="middle" class="t">get_picture()  →  vision.find_blocks()</text>
+  <text x="330" y="100" text-anchor="middle" class="s">HSV mask of the mat → not green → opening/closing → blobs</text>
+  <line x1="330" y1="108" x2="330" y2="126"/>
+  <rect class="box" x="150" y="128" width="360" height="40" rx="6"/>
+  <text x="330" y="145" text-anchor="middle" class="t">coordinates.pixel_to_robot()</text>
+  <text x="330" y="160" text-anchor="middle" class="s">homography H from calibration.json: (u, v) pixels → (x, y) mm</text>
+  <line x1="330" y1="168" x2="330" y2="186"/>
+  <rect class="chk" x="150" y="188" width="360" height="40" rx="6"/>
+  <text x="330" y="205" text-anchor="middle" class="t">stop_if_blocks_are_wrong()</text>
+  <text x="330" y="220" text-anchor="middle" class="s">right number of blocks, in the task area, not on the stack spot</text>
+  <line x1="330" y1="228" x2="330" y2="246"/>
+  <rect class="chk" x="110" y="248" width="440" height="78" rx="6"/>
+  <text x="330" y="265" text-anchor="middle" class="t">plan_task()  — every pose checked before anything moves</text>
+  <text x="330" y="282" text-anchor="middle" class="s">joint move rest → above stack (checked with jtraj)</text>
+  <text x="330" y="297" text-anchor="middle" class="s">for each block k: path to block, vacuum on, path to stack level k, vacuum off</text>
+  <text x="330" y="312" text-anchor="middle" class="s">path back above stack, joint move to rest — each path: up, across, down</text>
+  <line x1="330" y1="326" x2="330" y2="344"/>
+  <rect class="box" x="150" y="346" width="360" height="40" rx="6"/>
+  <text x="330" y="363" text-anchor="middle" class="t">plot_planned_paths()  →  confirm (real robot)</text>
+  <text x="330" y="378" text-anchor="middle" class="s">the user sees every path in 3D and from above before starting</text>
+  <line x1="330" y1="386" x2="330" y2="404"/>
+  <rect class="run" x="110" y="406" width="440" height="78" rx="6"/>
+  <text x="330" y="423" text-anchor="middle" class="t">run_task()  — the steps in order</text>
+  <text x="330" y="440" text-anchor="middle" class="s">"joint move to pose / angles" → MovJ (waits until finished)</text>
+  <text x="330" y="455" text-anchor="middle" class="s">"follow path" → MovL along each line, then check the robot arrived (±2 mm)</text>
+  <text x="330" y="470" text-anchor="middle" class="s">"vacuum on / off" → tool digital output, wait to grip / release</text>
+  <line x1="330" y1="484" x2="330" y2="502"/>
+  <rect class="box" x="150" y="504" width="360" height="40" rx="6"/>
+  <text x="330" y="521" text-anchor="middle" class="t">back at the rest pose</text>
+  <text x="330" y="536" text-anchor="middle" class="s">vacuum switched off in any case, also after an error</text>
+  <text x="580" y="290" class="s" fill="#b08000">unsafe →</text>
+  <text x="580" y="304" class="s" fill="#b08000">stop, robot</text>
+  <text x="580" y="318" class="s" fill="#b08000">has not moved</text>
+</svg>
+<figcaption>Figure 1. The flow of <code>main.py</code>. Yellow: checks that can stop the program before the task starts. Green: the only place where the task motion happens.</figcaption>
+</figure>
+
+<h3>The task as a list of steps</h3>
+<p><code>plan_task()</code> returns the whole task as a simple list of <code>(action, value)</code> steps, and <code>run_task()</code> carries them out in order.
+Planning and execution are separate, so the full plan can be checked and plotted before anything moves. For three blocks the list is (each extra block adds two paths):</p>
+<pre>joint move to pose     above the stack (MovJ, robot finds the joint angles)
+follow path            above stack → up/across/down → block 1          vacuum on
+follow path            block 1 → up/across/down → stack level 0        vacuum off
+follow path            stack → block 2                                 vacuum on
+follow path            block 2 → stack level 1                         vacuum off
+follow path            stack → block 3                                 vacuum on
+follow path            block 3 → stack level 2                         vacuum off
+follow path            stack → above the stack
+joint move to angles   rest pose (MovJ)</pre>
+<p>Every path has the same shape: <b>straight up</b> to the travel height <code>TRAVEL_Z</code> (flange), <b>across</b>
+at that height, and <b>straight down</b> onto the goal. Vertical moves next to the blocks mean the cup and a carried block never slide sideways
+into the other blocks or into the stack. The travel height is computed from the parameters, so that a carried block always passes 20&nbsp;mm
+above a full stack:</p>
+<div class="math">z<sub>travel</sub> = max( z<sub>travel,min</sub>, &nbsp; z<sub>table</sub> + N·h<sub>block</sub> + L<sub>tool</sub> + 20&nbsp;mm )</div>
+<p>For four blocks of 25&nbsp;mm that gives 196&nbsp;mm. The pick and place heights come from two functions in <code>settings.py</code>:</p>
+<div class="math">z<sub>pick</sub> = z<sub>table</sub> + h<sub>block</sub> + L<sub>tool</sub> − d<sub>press</sub>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
+z<sub>place</sub>(k) = z<sub>table</sub> + (k+1)·h<sub>block</sub> + L<sub>tool</sub> + d<sub>gap</sub></div>
+<p>The cup presses 2&nbsp;mm into the block top so the cup seals. Each block is released 2&nbsp;mm above the one below it.</p>
+
+<figure>
+<img src="found_blocks.png" style="width:62%">
+<figcaption>Figure 2. Vision result as <code>main.py</code> shows it: each block is numbered and labelled with its robot coordinates.
+(Test picture: the example block under camera 1, copied to two more places.)</figcaption>
+</figure>
+<figure>
+<img src="planned_paths.png" style="width:100%">
+<figcaption>Figure 3. The planned cup paths for the picture above, shown before the robot moves. Left: 3D. Right: from above, with the task area
+and the keep-out circle around the base axis.</figcaption>
+</figure>
+
+<!-- ============================================================ -->
+<h2 class="page-break">3. How to run it</h2>
+<h3>Requirements</h3>
+<p>Python 3.12 with the libraries already used in the course: <code>numpy</code>, <code>matplotlib</code>, <code>opencv-python</code>,
+<code>machinevision-toolbox-python</code> and <code>roboticstoolbox-python</code> / <code>spatialmath-python</code> (Peter Corke's toolboxes),
+and <code>DobotTCP</code> (TCP/IP commands for the E6). To install them on a new computer:</p>
+<pre>py -m pip install numpy matplotlib opencv-python machinevision-toolbox-python roboticstoolbox-python DobotTCP</pre>
+<p>For the real robot, the PC must be on the robot's network (robot IP <code>192.168.5.1</code>, set in <code>settings.py</code>) and the robot in TCP/IP mode
+(see the DOBOT TCP/IP guide in <code>Documentación/</code>). The overhead camera is camera index 1.</p>
+
+<h3>Step 1 — Calibrate the camera (once, and whenever the camera moves)</h3>
+<pre>cd calibration
+py calibrate_camera.py</pre>
+<p>Jog the robot tip to four spread-out marks on the table (plus, if possible, a fifth check mark between them) and write down X and Y.
+Type the numbers, take the picture with the robot out of view, and click the same marks in the same order. The result goes to
+<code>calibration/calibration.json</code>, which every other script reads. The check-point error printed at the end is the accuracy to expect.</p>
+
+<h3>Step 2 — Check the settings</h3>
+<p>The task parameters are in <code>pick_and_place/parameters.json</code>. Edit that file to change them, no code changes needed:</p>
+<pre>{
+  "blocks": { "number_of_blocks": 4, "block_height_mm": 25, "block_width_mm": 40,
+              "press_depth_mm": 2, "grip_time_s": 1.0, "release_time_s": 0.5 },
+  "stack":  { "position_xy_mm": [100, 250], "square_the_stack": false, "orientation_deg": 0,
+              "release_gap_mm": 2 },
+  "motion": { "rest_joint_angles_deg": [-10, 5, -110, 15, 90, 0], "min_travel_height_mm": 170,
+              "robot_speed_percent": 20 },
+  "vision": { "camera_index": 1, "block_area_pixels": [300, 5000], "mat_hue_range": [60, 110],
+              "mat_min_saturation": 50, "cleanup_size_pixels": 5 }
+}</pre>
+<p><code>orientation_deg</code> is the angle of the stack's edges from the robot X axis. It is used when <code>square_the_stack</code> is true.
+Then every block is turned while it is carried. When it is false, blocks keep the rotation they had on the table.
+The fixed values (robot IP, tool length, table height, safety limits) are in <code>settings.py</code>, which reads the JSON file.
+The block size and the rest pose must be checked in the lab before the first real run (see section&nbsp;6).</p>
+
+<h3>Step 3 — Run in simulation (default, no robot needed)</h3>
+<pre>cd pick_and_place
+py main.py                       picture from camera 1, fake robot
+py main.py --image photo.jpg     use a saved picture instead</pre>
+<p>Everything runs except the robot: vision, coordinates, the full plan with every safety check, and the task steps against a <code>FakeRobot</code>
+that arrives exactly where it is sent. Close each plot window to continue.</p>
+
+<h3>Step 4 — Run on the real robot</h3>
+<pre>py main.py --robot</pre>
+<p>The program asks before the first movement (to the rest pose) and again before the task starts, after the plan has been shown.
+Keep the emergency stop at hand. The vacuum is always switched off at the end, even after an error or Ctrl+C.</p>
+<p>The robot must be in <b>TCP/IP mode</b>. Using DobotStudio Pro (for example to jog the robot) can switch it to another mode. The program then stops with
+<i>“The robot is not in TCP/IP mode”</i>. In DobotStudio Pro choose <b>Switch mode → TCP → Confirm</b> and run again.</p>
+
+<h3>Helper scripts (tools/)</h3>
+<table>
+<tr><th>Command (run in <code>tools/</code>)</th><th>What it does</th></tr>
+<tr><td><code>py trajectory_demo.py --goal X Y Z [--start X Y Z] [--robot]</code></td><td>Part 2 on its own: rest → start (joint move) → safe up/across/down path to the goal.</td></tr>
+<tr><td><code>py plot_workspace.py</code></td><td>Part 1 in Python: samples 20&nbsp;000 random joint angles and draws the reachable, safe and task-area workspace, and the robot at rest.</td></tr>
+<tr><td><code>py move_to_clicked_points.py --z Z [--suction] [--robot]</code></td><td>Click points in a picture; the robot visits them (or carries something from point 1 to 2, 3 to 4, … with <code>--suction</code>). For testing the calibration and heights.</td></tr>
+<tr><td><code>py suction_test.py 3</code></td><td>Vacuum on for 3 seconds, then off. The robot does not move.</td></tr>
+<tr><td><code>py read_robot_state.py</code></td><td>Read-only: prints the joint angles and pose reported by the robot, next to the flange position the model computes from the same angles.</td></tr>
+</table>
+<p>Every script without <code>--robot</code> runs in simulation, so nothing moves by accident.</p>
+
+<!-- ============================================================ -->
+<h2>4. File structure</h2>
+<pre>TP final/
+├── pick_and_place/          the main task: one module per job, used like libraries
+│   ├── main.py              entry point: the whole flow, top to bottom
+│   ├── parameters.json      task parameters: blocks, stack position/orientation, motion, vision
+│   ├── settings.py          reads parameters.json; fixed robot, table and safety values
+│   ├── camera.py            take_picture, read_image, save_image                (OpenCV)
+│   ├── vision.py            find_blocks, show_found_blocks                      (Machine Vision Toolbox)
+│   ├── coordinates.py       load_calibration, pixel_to_robot                    (OpenCV homography)
+│   ├── robot_model.py       E6 model, arm_points, broken_safety_rules,
+│   │                        find_safe_joint_angles                              (Robotics Toolbox)
+│   ├── trajectory.py        plan_path, points_along_path, check_path_is_safe,
+│   │                        follow_path, plot_planned_paths
+│   ├── robot_interface.py   RealRobot (DobotTCP) and FakeRobot, same methods
+│   └── block_alignment.py   optional: turn blocks so the stack is square
+├── calibration/
+│   ├── calibrate_camera.py  makes calibration.json
+│   ├── calibration.json     pixel → mm homography, read by every script
+│   └── calibration_image.jpg
+├── tools/                   helper scripts (not needed for the task run)
+│   ├── trajectory_demo.py, plot_workspace.py, move_to_clicked_points.py,
+│   │   suction_test.py, read_robot_state.py
+├── matlab/                  Part 1: model.m, modelo_simbolico.m, limites_seguros.m, modelo_del_robot.m
+├── Documentación/           exam, E6 manual, TCP/IP guide, course vision guide, this document
+└── archive/                 old and unused files, kept for reference only</pre>
+<p>The scripts in <code>calibration/</code> and <code>tools/</code> add <code>pick_and_place/</code> to the Python path with one line,
+so they use the same modules and the same <code>settings.py</code>. Each piece of code exists in one place only.</p>
+
+<table>
+<tr><th>Module</th><th>Main functions</th><th>Responsibility</th></tr>
+<tr><td>main.py</td><td>main, plan_task, run_task</td><td>The order of the task; planning separated from running.</td></tr>
+<tr><td>vision.py</td><td>green_mat_mask, find_blocks, show_found_blocks</td><td>Pixels in, block centres (and edge angle) out.</td></tr>
+<tr><td>coordinates.py</td><td>load_calibration, pixel_to_robot</td><td>Pixels → robot mm.</td></tr>
+<tr><td>robot_model.py</td><td>build_robot_model, arm_points, broken_safety_rules, find_safe_joint_angles</td><td>Kinematics and the safety rules.</td></tr>
+<tr><td>trajectory.py</td><td>cup_down_pose, plan_path, points_along_path, plan_joint_move, check_path_is_safe, follow_path</td><td>Part 2: planning, collision checking, path following, plot.</td></tr>
+<tr><td>robot_interface.py</td><td>RealRobot / FakeRobot: move_to_joint_angles, move_to_pose, move_in_straight_line, read_pose, set_vacuum</td><td>The only place that talks to the robot.</td></tr>
+<tr><td>block_alignment.py</td><td>rotation_to_square_the_stack</td><td>Optional feature, switched on with <code>"square_the_stack": true</code> in parameters.json.</td></tr>
+</table>
+
+<!-- ============================================================ -->
+<h2 class="page-break">5. Theory</h2>
+
+<h3>5.1 Kinematic model: modified Denavit–Hartenberg</h3>
+<p>The arm is a chain of six revolute joints. In the modified (Craig) DH convention, the transform from frame <i>i−1</i> to frame <i>i</i> is</p>
+<div class="math"><sup>i−1</sup>T<sub>i</sub> = R<sub>x</sub>(α<sub>i−1</sub>) · T<sub>x</sub>(a<sub>i−1</sub>) · R<sub>z</sub>(θ<sub>i</sub>) · T<sub>z</sub>(d<sub>i</sub>),
+&nbsp;&nbsp;&nbsp; θ<sub>i</sub> = q<sub>i</sub> + offset<sub>i</sub></div>
+<p>and the pose of the cup tip is the product of the six link transforms and the tool transform:</p>
+<div class="math"><sup>0</sup>T<sub>tip</sub>(q) = <sup>0</sup>T<sub>1</sub> <sup>1</sup>T<sub>2</sub> ··· <sup>5</sup>T<sub>6</sub> · T<sub>z</sub>(L<sub>tool</sub>)</div>
+<table>
+<tr><th>Joint</th><th>d (mm)</th><th>a (mm)</th><th>α</th><th>offset</th><th>Hardware limit</th></tr>
+<tr><td>1</td><td>167</td><td>0</td><td>0</td><td>0</td><td>±360°</td></tr>
+<tr><td>2</td><td>86</td><td>0</td><td>+90°</td><td>+90°</td><td>±135°</td></tr>
+<tr><td>3</td><td>0</td><td>189</td><td>0</td><td>0</td><td>±154°</td></tr>
+<tr><td>4</td><td>0</td><td>160</td><td>0</td><td>−90°</td><td>±160°</td></tr>
+<tr><td>5</td><td>101</td><td>0</td><td>−90°</td><td>0</td><td>±173°</td></tr>
+<tr><td>6</td><td>65</td><td>0</td><td>+90°</td><td>0</td><td>±360°</td></tr>
+<tr><td>tool</td><td colspan="5">suction cup, L<sub>tool</sub> = 70 mm along z<sub>6</sub> (measured flange face → cup end)</td></tr>
+</table>
+<p>The same table is used in MATLAB (<code>Link(..., 'modified')</code>, <code>SerialLink</code>) and in Python (<code>rtb.RevoluteMDH</code>, <code>rtb.DHRobot</code>).
+<code>fkine_all</code> gives every joint frame, which the safety check needs. The symbolic model in <code>modelo_simbolico.m</code> keeps the link lengths
+as symbols. Its Jacobian ∂p/∂L shows how much a measurement error in each length moves the cup (Part 1).</p>
+
+<h3>5.2 Inverse kinematics: Levenberg–Marquardt</h3>
+<p>For a wanted cup position we need joint angles q. <code>find_safe_joint_angles</code> uses the toolbox's numerical solver <code>ikine_LM</code>,
+which repeats the damped least-squares step</p>
+<div class="math">Δq = (J<sup>T</sup>W J + λI)<sup>−1</sup> J<sup>T</sup>W e</div>
+<p>where e is the pose error, J the manipulator Jacobian, and λ a damping factor that keeps the step stable near singularities.
+The target is the cup tip with its z axis pointing down (<code>SE3(x, y, z − L) · Rx(π)</code>). The mask <code>[1,1,1,1,1,0]</code>
+leaves the rotation about the vertical free, because a round cup does not care. Three details make the result usable:</p>
+<ul>
+<li><b>Seeding:</b> along a path, each solution starts from the previous one, so the arm stays in the same configuration (elbow, wrist).</li>
+<li><b>Restarts:</b> if a solution fails, up to 30 random starting points are tried.</li>
+<li><b>Continuity check:</b> if joints 1–5 jump by more than 10° between two checked points (2&nbsp;mm apart), the arm would have to flip
+configuration. The path is then rejected.</li>
+</ul>
+
+<h3>5.3 Safety rules and workspace</h3>
+<p><code>broken_safety_rules(q)</code> computes the joint origins, the midpoints of the links between them, and the cup tip, and checks:</p>
+<table>
+<tr><th>Rule</th><th>Why</th></tr>
+<tr><td>joints inside the safe limits (stricter than the hardware)</td><td>no extreme poses, margin for errors in the model</td></tr>
+<tr><td>joints and link midpoints ≥ 20 mm above the mat</td><td>the arm never hits the table</td></tr>
+<tr><td>cup tip not below the mat surface</td><td>the cup may touch, never push into the table</td></tr>
+<tr><td>wrist and cup ≥ 100 mm from the base axis</td><td>no collision with the robot's own base and shoulder</td></tr>
+<tr><td>cup ≤ 480 mm from the shoulder, ≤ 350 mm high</td><td>stay away from the edge of the reach (singular, inaccurate)</td></tr>
+</table>
+<p>Collision avoidance follows from this: every pose of every planned path must pass every rule, and the vertical approach keeps
+the cup clear of the blocks. The joint moves (rest ↔ above the stack) are checked the same way along the straight line in joint space
+that MovJ follows. The <b>workspace</b> (<code>tools/plot_workspace.py</code>, <code>limites_seguros.m</code>) is drawn by Monte-Carlo sampling.
+Random joint angles in the safe ranges give cup positions, coloured by whether they pass the rules and lie in the task area.</p>
+
+<h3>5.4 Camera calibration: the homography</h3>
+<p>The camera looks at a plane (the table). Between two planes a pinhole camera gives a <b>projective transformation</b>,
+a 3×3 matrix H defined up to scale (8 unknowns):</p>
+<div class="math">λ [x, y, 1]<sup>T</sup> = H [u, v, 1]<sup>T</sup>,
+&nbsp;&nbsp;&nbsp; x = (h<sub>11</sub>u + h<sub>12</sub>v + h<sub>13</sub>) / (h<sub>31</sub>u + h<sub>32</sub>v + h<sub>33</sub>),
+&nbsp; y = (h<sub>21</sub>u + h<sub>22</sub>v + h<sub>23</sub>) / (h<sub>31</sub>u + h<sub>32</sub>v + h<sub>33</sub>)</div>
+<p>Each pixel ↔ robot-point pair gives two linear equations in the entries of H (Direct Linear Transform). Four points, no three on a line,
+fix H exactly. With five or more, <code>cv2.findHomography</code> solves the least-squares problem.
+The extra terms h<sub>31</sub>, h<sub>32</sub> model a camera that is not exactly parallel to the table, which a simple affine fit (6 unknowns) cannot.
+In our calibration the five points fit within 0.1–1.0&nbsp;mm. The honest test, fitting points 1–4 and predicting the fifth, gave
+<b>1.7&nbsp;mm</b>, small next to the 40&nbsp;mm block and the suction cup. The scale is about 1.1&nbsp;mm per pixel.
+<code>pixel_to_robot</code> applies H with <code>cv2.perspectiveTransform</code>.
+The calibration holds only for points on the table plane. The pick height is added separately.</p>
+
+<h3>5.5 Segmentation: the HSV colour space</h3>
+<p>RGB values change a lot with lighting. HSV separates <b>hue</b> (the colour itself), <b>saturation</b> (how strong the colour is)
+and <b>value</b> (brightness). The mat has a narrow, stable hue (≈86 on OpenCV's 0–180 scale) and high saturation (≈80–135).
+The dice, the black pips, the white grid lines and coloured paper are all either a different hue or much less saturated. So the
+mask "hue in 60–110 and saturation &gt; 50" is the mat, and its complement inside the mat is "objects". The method does not assume a block
+colour, so it keeps working if coloured paper is put on the blocks later, as long as the paper is not mat-green.
+The largest green blob is the mat itself, and the image is cropped to its bounding box. This removes the table, the robot base and the cables.</p>
+
+<figure>
+<img src="vision_pipeline.png" style="width:100%">
+<figcaption>Figure 4. The vision steps on the real picture from camera 1 with one 3×3 dice block.</figcaption>
+</figure>
+
+<h3>5.6 Mathematical morphology: opening and closing</h3>
+<p>With a structuring element B (here a 5×5 square), <b>erosion</b> keeps a pixel only if B fits completely inside the object,
+and <b>dilation</b> grows the object by B:</p>
+<div class="math">A ⊖ B = { z | B<sub>z</sub> ⊆ A }, &nbsp;&nbsp; A ⊕ B = { z | B<sub>z</sub> ∩ A ≠ ∅ }</div>
+<p><b>Opening</b> (A ⊖ B) ⊕ B removes everything thinner than B (the 1–2-pixel grid lines and noise) and keeps larger shapes unchanged.
+<b>Closing</b> (A ⊕ B) ⊖ B fills holes and gaps smaller than B (the pips, the gaps between the dice), so each block becomes one solid blob.</p>
+
+<h3>5.7 Blob analysis: connected components and moments</h3>
+<p>Connected-component labelling gives every separate region its own label. For each region the toolbox computes the image moments</p>
+<div class="math">m<sub>pq</sub> = Σ<sub>u</sub> Σ<sub>v</sub> u<sup>p</sup> v<sup>q</sup> I(u, v), &nbsp;&nbsp; area = m<sub>00</sub>,
+&nbsp;&nbsp; centroid u<sub>c</sub> = m<sub>10</sub>/m<sub>00</sub>, &nbsp; v<sub>c</sub> = m<sub>01</sub>/m<sub>00</sub></div>
+<p>Blobs are kept if their area is block-sized (300–5000 pixels; one block is about 950) and they do not touch the crop border
+(the mat edge). The largest <code>number_of_blocks</code> blobs are the blocks, and their centroids are the pick points. For the optional squaring of the stack,
+the minimum enclosing rectangle (<code>blob.MER</code>) gives the angle of the block's edges. Two points along that edge are mapped through H,
+so the angle is measured in the robot frame, correct even though the camera is slightly tilted.</p>
+
+<h3>5.8 Trajectory planning: waypoints and straight lines</h3>
+<p>Every path is three straight lines in Cartesian space, defined by four waypoints: the start, the point above it at
+<code>TRAVEL_Z</code>, the point above the goal, and the goal (<code>plan_path</code>). A straight line between two poses is</p>
+<div class="math">p(s) = p<sub>0</sub> + s · (p<sub>1</sub> − p<sub>0</sub>), &nbsp;&nbsp; 0 ≤ s ≤ 1</div>
+<p>For the collision check, the lines are sampled every 2&nbsp;mm (<code>points_along_path</code>) and every sample must pass the safety rules
+with a continuous joint solution (section&nbsp;5.2). Orientation is interpolated the same way, so if the stack is squared,
+the cup turns during the sideways line only. The joint moves (rest ↔ above the stack) are checked along the straight line in joint space
+that MovJ follows. The toolbox's <code>jtraj</code> generates that line with a quintic profile; for the check only the path matters, not the timing.</p>
+
+<h3>5.9 Path execution: the robot's MovJ and MovL</h3>
+<p>The Dobot controller has two point-to-point motion types, and the program uses both:</p>
+<table>
+<tr><th>Command</th><th>Interpolation</th><th>Used for</th></tr>
+<tr><td><code>MovJ</code></td><td>Straight line in joint space: every joint starts and stops together. The tool path is a curve.</td>
+    <td>Rest pose ↔ above the stack, high above everything.</td></tr>
+<tr><td><code>MovL</code></td><td>Straight line in Cartesian space: the controller solves the inverse kinematics along the line.</td>
+    <td>Every line of every path (up, across, down), where the exact path matters.</td></tr>
+</table>
+<p>The controller generates the speed profile of each move itself (acceleration-limited start and stop, scaled by
+<code>SpeedFactor</code> = <code>robot_speed_percent</code>). DobotTCP waits after every move until the robot reports idle (<code>RobotMode</code> 5) and its
+command counter has reached the move (<code>GetCurrentCommandID</code>). Only then is the next move sent. After each line, <code>follow_path</code> reads the pose
+with <code>GetPose</code> and stops the task if the robot is more than 2&nbsp;mm from the waypoint. A move that did not complete is never followed by
+the vacuum switching or the next move.</p>
+<p><b>Why not our own control loop?</b> The first design streamed a densely sampled reference (quintic time scaling, every 30&nbsp;ms) with
+<code>ServoP</code> and corrected it with the measured pose. On this robot every streaming command (<code>ServoP</code> and <code>ServoJ</code>, with or without
+the optional parameters) answers <i>“-10000: the command does not exist”</i>. The Magician E6 firmware does not offer them. The trajectory is therefore
+planned and verified by us and interpolated by the robot's own controller. On the way we also found that the feedback port 30004 cannot be read after a pause:
+it streams packets all the time, and unread packets pile up, so the first packets read show the robot where it was minutes earlier.
+<code>GetPose</code> always answers with the current pose.</p>
+
+<h3>5.10 Vacuum gripping</h3>
+<p>The suction cup holds the block with the pressure difference between the air outside and the vacuum inside the cup:
+F = Δp · A. For example, a 20&nbsp;mm cup at Δp = 50&nbsp;kPa holds about 50&nbsp;000 · π · 0.01² ≈ 16&nbsp;N, far more than a dice tile weighs
+(a few tens of grams, well under 1&nbsp;N). The cup must seal, so it presses 2&nbsp;mm onto the top face and waits 1&nbsp;s before lifting.
+After the vacuum is switched off it waits 0.5&nbsp;s so the block drops free before the cup lifts. The pips on the dice are small dents, and
+the centre die can have one under the cup. If the grip proves unreliable, a sheet of paper glued on top of each block (planned anyway for colours) gives a flat sealing surface.</p>
+
+<!-- ============================================================ -->
+<h2>6. Lab checklist and known limits</h2>
+<div class="note"><b>Before the first real run</b> (in <code>pick_and_place/parameters.json</code> unless noted):
+<ol>
+<li><b>Model vs robot joints — checked once.</b> At joint angles [85.8, −12.2, −121.5, 43.6, 90, −4.2] the robot reports the flange at
+(100, 250, 170)&nbsp;mm and the model computes (104.7, 249.7, 176.3)&nbsp;mm: the joint conventions agree, within about 8&nbsp;mm.
+Repeat at other poses with <code>tools/read_robot_state.py</code>.</li>
+<li><b>rest_joint_angles_deg</b>: check that the arm is out of the camera view and clear of everything. The current value [−10, 5, −110, 15, 90, 0] was
+chosen with the model (cup at about (221, −126, 179)&nbsp;mm, beside the mat).</li>
+<li><b>block_height_mm</b> and <b>block_width_mm</b>: measure the blocks (now 25&nbsp;mm and 40&nbsp;mm). The height sets how far the
+cup goes down; the width sets how far blocks must lie from the stack position (the program stops if a block lies on the stack spot).</li>
+<li><b>position_xy_mm</b> of the stack: (100, 250)&nbsp;mm is the corner of the task area nearest the robot, which the model accepts.
+Points closer to the base fail at travel height (joint limits with the cup pointing down).</li>
+<li><b>VACUUM_TOOL_OUTPUT</b> (in <code>settings.py</code>): test with <code>tools/suction_test.py</code>.</li>
+<li>Start with a low <code>robot_speed_percent</code> (20&nbsp;%) and raise it once the task runs reliably.</li>
+<li>Optional: set <code>"square_the_stack": true</code> and choose <code>orientation_deg</code>. If the blocks turn the wrong way, set <code>TURN_DIRECTION = −1</code> in <code>block_alignment.py</code>.</li>
+</ol></div>
+<div class="safe"><b>What has been tested.</b> Vision on a real camera-1 picture, the full plan with every safety check, and the task steps
+against the fake robot. On the real robot: the move to the rest pose, the joint move above the stack, the pose reading with <code>GetPose</code>,
+and that the firmware rejects ServoP/ServoJ. The MovL paths use the same commands as the earlier lab scripts, but the full task has not yet run on the robot.</div>
+<p><b>Known limits.</b> Blocks must lie inside the task area (X −250…150&nbsp;mm, Y 180…450&nbsp;mm) and must not touch each other, because touching blocks merge into one blob.
+The mat must be the largest green area in the picture. The vision thresholds (TUNE values) may need adjusting under different light.</p>
+
+</body>
+</html>
