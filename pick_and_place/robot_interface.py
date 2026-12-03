@@ -1,16 +1,8 @@
 """The only module that sends commands to the Dobot E6. Every move waits until the robot has arrived."""
-import sys
-
 import numpy as np
 from DobotTCP import Dobot
 
 import settings
-
-
-def connect_to_robot():
-    if not ask_yes_no("The robot will move to its rest pose. Is the area clear?"):
-        sys.exit("Nothing moved.")
-    return RealRobot()
 
 
 def ask_yes_no(question):

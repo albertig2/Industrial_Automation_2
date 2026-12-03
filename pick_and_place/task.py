@@ -40,7 +40,7 @@ def plan_task(block_positions, place_turns, first_level=0):
         pose, q = above_stack, q_above_stack
 
         for level, ((x, y), turn) in enumerate(zip(block_positions, place_turns), start=first_level):
-            pick = trajectory.cup_down_pose(x, y, settings.pick_height())
+            pick = trajectory.cup_down_pose(x, y, settings.PICK_HEIGHT)
             place = trajectory.cup_down_pose(*settings.STACK_POSITION_XY, settings.place_height(level), rz=turn)
 
             to_pick = trajectory.plan_path(pose, pick)

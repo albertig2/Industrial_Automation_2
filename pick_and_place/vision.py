@@ -5,7 +5,6 @@ of block size, after the grid lines are removed and the pips filled, are the blo
 """
 from typing import NamedTuple
 
-import matplotlib.pyplot as plt
 import numpy as np
 from machinevisiontoolbox import Image
 
@@ -16,7 +15,6 @@ class BlockInImage(NamedTuple):
     u: float
     v: float
     angle: float
-    area: float
 
 
 def green_mat_mask(image):
@@ -40,7 +38,7 @@ def find_blocks(image_bgr):
     blobs = objects_without_grid_lines_or_pips.blobs().filter(area=settings.BLOCK_AREA_PIXELS, touch=False)
     blobs = blobs.sort(by="area", reverse=True)[:settings.NUMBER_OF_BLOCKS]
     return [BlockInImage(u=float(blob.uc + u_min), v=float(blob.vc + v_min),
-                         angle=float(blob.MER[4]), area=float(blob.area))
+                         angle=float(blob.MER[4]))
             for blob in blobs]
 
 
@@ -49,10 +47,3 @@ def print_found_blocks(robot_positions):
     for number, (x, y) in enumerate(robot_positions, start=1):
         print(f"  {number}: X = {x:7.1f} mm, Y = {y:7.1f} mm")
 
-
-def show_found_blocks(image_bgr, blocks, robot_positions):
-    Image(image_bgr, colororder="BGR").disp(title=f"{len(blocks)} block(s) found")
-    for number, (block, (x, y)) in enumerate(zip(blocks, robot_positions), start=1):
-        plt.plot(block.u, block.v, "r+", markersize=18, markeredgewidth=2)
-        plt.text(block.u + 12, block.v - 12, f"{number}: ({x:.0f}, {y:.0f}) mm",
-                 color="yellow", fontsize=10, fontweight="bold")

@@ -9,7 +9,6 @@
   },
   "stack": {
     "position_xy_mm": [-112, 250],
-    "square_the_stack": true,
     "orientation_deg": 0,
     "release_gap_mm": 5
   },

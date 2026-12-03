@@ -2,8 +2,6 @@
 
 cv2.imread and cv2.imwrite fail on paths with letters like "ó", so files go through numpy instead.
 """
-import sys
-
 import cv2
 import numpy as np
 
@@ -37,14 +35,3 @@ def save_image(path, image):
         data.tofile(path)
     return ok
 
-
-def get_picture(image_file=None, camera_index=settings.CAMERA_INDEX):
-    if image_file:
-        image = read_image(image_file)
-        if image is None:
-            sys.exit(f"Could not read {image_file}")
-        return image
-    image = take_picture(camera_index)
-    save_image(settings.LAST_IMAGE_FILE, image)
-    print(f"Picture saved to {settings.LAST_IMAGE_FILE}")
-    return image

@@ -46,9 +46,9 @@ BLOCK_WIDTH = _blocks["block_width_mm"]
 PRESS_DEPTH = _blocks["press_depth_mm"]
 GRIP_TIME = _blocks["grip_time_s"]
 RELEASE_TIME = _blocks["release_time_s"]
+PICK_HEIGHT = TABLE_Z + BLOCK_HEIGHT + TOOL_LENGTH - PRESS_DEPTH
 
 STACK_POSITION_XY = tuple(_stack["position_xy_mm"])
-SQUARE_THE_STACK = _stack["square_the_stack"]
 STACK_ORIENTATION = _stack["orientation_deg"]
 RELEASE_GAP = _stack["release_gap_mm"]
 
@@ -62,10 +62,6 @@ BLOCK_AREA_PIXELS = tuple(_vision["block_area_pixels"])
 MAT_HUE_RANGE = tuple(_vision["mat_hue_range"])  # OpenCV hue scale, 0-180
 MAT_MIN_SATURATION = _vision["mat_min_saturation"]
 CLEANUP_SIZE = _vision["cleanup_size_pixels"]
-
-
-def pick_height():
-    return TABLE_Z + BLOCK_HEIGHT + TOOL_LENGTH - PRESS_DEPTH
 
 
 def place_height(level):
