@@ -17,6 +17,7 @@ import settings
 
 CHECK_STEP = 2          # mm between the points checked along a straight line
 MAX_JOINT_STEP = 10     # degrees between two checked points; a bigger jump means the arm would flip
+ARC_STEP = 10           # degrees of turn about the base per straight line of the move across
 
 
 class UnsafePathError(ValueError):
@@ -35,7 +36,9 @@ def plan_path(start_pose, goal_pose):
     """Waypoints: straight up to TRAVEL_Z, across at TRAVEL_Z, straight down to the goal.
 
     Going up and down vertically keeps the cup (and a carried block) away from
-    the other blocks and the stack. Rz turns during the sideways part only.
+    the other blocks and the stack. The move across swings around the base
+    (move_across), so it never passes closer to the base than its two ends.
+    Rz turns during the sideways part only.
     """
     start_pose, goal_pose = np.asarray(start_pose, float), np.asarray(goal_pose, float)
     above_start = start_pose.copy()
@@ -44,10 +47,26 @@ def plan_path(start_pose, goal_pose):
     above_goal[2] = settings.TRAVEL_Z
 
     waypoints = [start_pose]
-    for pose in [above_start, above_goal, goal_pose]:
+    for pose in [*move_across(above_start, above_goal), goal_pose]:
         if not np.allclose(pose, waypoints[-1]):        # skip moves of zero length
             waypoints.append(pose)
     return np.array(waypoints)
+
+
+def move_across(start_pose, end_pose):
+    """Poses for the move across: the angle about the base axis and the distance from it
+    change evenly from start to end, the shorter way round, like turning J1. One straight
+    line (MovL) per ARC_STEP degrees of turn."""
+    (xa, ya), (xb, yb) = start_pose[:2], end_pose[:2]
+    angle_a = np.arctan2(ya, xa)
+    turn = (np.arctan2(yb, xb) - angle_a + np.pi) % (2 * np.pi) - np.pi
+    lines = max(int(np.ceil(abs(np.degrees(turn)) / ARC_STEP)), 1)
+    s = np.linspace(0, 1, lines + 1)[:, None]
+    poses = start_pose + s * (end_pose - start_pose)    # height and orientation change evenly
+    radius = np.hypot(xa, ya) + s[:, 0] * (np.hypot(xb, yb) - np.hypot(xa, ya))
+    angle = angle_a + s[:, 0] * turn
+    poses[:, 0], poses[:, 1] = radius * np.cos(angle), radius * np.sin(angle)
+    return list(poses)
 
 
 def points_along_path(waypoints):
@@ -111,8 +130,8 @@ def follow_path(waypoints, robot):
 # ---------- plot ----------
 
 def plot_planned_paths(paths, block_positions):
-    """Every planned cup path in 3D and seen from above, with the blocks, the stack,
-    the task area and the keep-out circle around the base."""
+    """Every planned cup path in 3D and seen from above, with the blocks, the stack
+    and the keep-out circle around the base."""
     figure = plt.figure("Planned paths", figsize=(13, 6))
     view_3d = figure.add_subplot(1, 2, 1, projection="3d")
     top_view = figure.add_subplot(1, 2, 2)
@@ -127,10 +146,7 @@ def plot_planned_paths(paths, block_positions):
     view_3d.scatter(*settings.STACK_POSITION_XY, settings.TABLE_Z, color="red", marker="x", s=80, label="stack")
     top_view.plot(*settings.STACK_POSITION_XY, "rx", markersize=12, markeredgewidth=2)
 
-    (x_low, x_high), (y_low, y_high) = settings.TASK_AREA_X, settings.TASK_AREA_Y
-    top_view.add_patch(plt.Rectangle((x_low, y_low), x_high - x_low, y_high - y_low,
-                                     fill=False, linestyle="--", color="green", label="task area"))
-    top_view.add_patch(plt.Circle((0, 0), settings.MIN_RADIUS, color="red", alpha=0.2, label="base keep-out"))
+    top_view.add_patch(plt.Circle((0, 0), settings.MIN_CUP_RADIUS, color="red", alpha=0.2, label="base keep-out (cup)"))
     top_view.plot(0, 0, "k+", markersize=12)
 
     view_3d.set_xlabel("X (mm)"); view_3d.set_ylabel("Y (mm)"); view_3d.set_zlabel("Z (mm)")

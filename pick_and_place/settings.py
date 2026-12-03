@@ -34,15 +34,18 @@ TABLE_Z = 6                      # top of the mat in the robot base frame
 CUP_POINTING_DOWN = (180, 0, 0)  # Rx, Ry, Rz of the flange when the cup points straight down
 
 # ---------- safety limits (checked for every planned pose) ----------
-SAFE_JOINT_LIMITS = [(-180, 180), (-90, 90), (-140, 140), (-140, 140), (-150, 150), (-180, 180)]
+# hardware (user manual): J1 ±360, J2 ±135, J3 ±154, J4 ±160, J5 ±173, J6 ±360
+SAFE_JOINT_LIMITS = [(-350, 350), (-90, 90), (-150, 150), (-150, 150), (-150, 150), (-180, 180)]
 ARM_CLEARANCE = 20               # joints and links must stay this far above the mat
 CUP_CLEARANCE = 0                # the cup tip may touch the mat, never go into it
 STACK_CLEARANCE = 20             # a carried block passes this far above the stack
 MAX_CUP_HEIGHT = 350             # highest cup position needed for the task
-MIN_RADIUS = 100                 # keep the wrist and the cup this far from the base axis
+MIN_RADIUS = 100                 # keep the wrist this far from the base axis
+# closest the flange got to the base axis when jogging the real robot with the cup pointing down
+# (2026-12-03: X 53.9, Y 193.0, Z 97.5 -> 200 mm). J1 turns the whole arm, so it holds in every direction.
+MEASURED_MIN_CUP_RADIUS = 200
+MIN_CUP_RADIUS = MEASURED_MIN_CUP_RADIUS + 10   # keep the flange and the cup this far from the base axis
 MAX_REACH = 480                  # largest cup distance from the shoulder
-TASK_AREA_X = (-250, 150)        # where blocks may be picked
-TASK_AREA_Y = (180, 450)
 MAX_ARRIVAL_ERROR = 2.0          # stop the task if the robot ends a move further than this from its waypoint
 
 # ---------- task parameters, from parameters.json ----------

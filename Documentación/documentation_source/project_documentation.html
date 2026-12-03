@@ -98,7 +98,7 @@ the program stops with the reason, and the robot has not left the rest pose.</p>
   <line x1="330" y1="168" x2="330" y2="186"/>
   <rect class="chk" x="150" y="188" width="360" height="40" rx="6"/>
   <text x="330" y="205" text-anchor="middle" class="t">stop_if_blocks_are_wrong()</text>
-  <text x="330" y="220" text-anchor="middle" class="s">right number of blocks, in the task area, not on the stack spot</text>
+  <text x="330" y="220" text-anchor="middle" class="s">right number of blocks, not on the stack spot</text>
   <line x1="330" y1="228" x2="330" y2="246"/>
   <rect class="chk" x="110" y="248" width="440" height="78" rx="6"/>
   <text x="330" y="265" text-anchor="middle" class="t">plan_task()  — every pose checked before anything moves</text>
@@ -139,7 +139,7 @@ follow path            block 3 → stack level 2                         vacuum 
 follow path            stack → above the stack
 joint move to angles   rest pose (MovJ)</pre>
 <p>Every path has the same shape: <b>straight up</b> to the travel height <code>TRAVEL_Z</code> (flange), <b>across</b>
-at that height, and <b>straight down</b> onto the goal. Vertical moves next to the blocks mean the cup and a carried block never slide sideways
+at that height, swinging around the base, and <b>straight down</b> onto the goal. Vertical moves next to the blocks mean the cup and a carried block never slide sideways
 into the other blocks or into the stack. The travel height is computed from the parameters, so that a carried block always passes 20&nbsp;mm
 above a full stack:</p>
 <div class="math">z<sub>travel</sub> = max( z<sub>travel,min</sub>, &nbsp; z<sub>table</sub> + N·h<sub>block</sub> + L<sub>tool</sub> + 20&nbsp;mm )</div>
@@ -156,8 +156,8 @@ z<sub>place</sub>(k) = z<sub>table</sub> + (k+1)·h<sub>block</sub> + L<sub>tool
 </figure>
 <figure>
 <img src="planned_paths.png" style="width:100%">
-<figcaption>Figure 3. The planned cup paths for the picture above, shown before the robot moves. Left: 3D. Right: from above, with the task area
-and the keep-out circle around the base axis.</figcaption>
+<figcaption>Figure 3. The planned cup paths for the picture above, shown before the robot moves. Left: 3D. Right: from above, with the keep-out circle
+around the base axis.</figcaption>
 </figure>
 
 <!-- ============================================================ -->
@@ -300,16 +300,16 @@ configuration. The path is then rejected.</li>
 <p><code>broken_safety_rules(q)</code> computes the joint origins, the midpoints of the links between them, and the cup tip, and checks:</p>
 <table>
 <tr><th>Rule</th><th>Why</th></tr>
-<tr><td>joints inside the safe limits (stricter than the hardware)</td><td>no extreme poses, margin for errors in the model</td></tr>
+<tr><td>joints inside the safe limits (J1 ±350°, J2 ±90°, J3–J5 ±150°, J6 ±180°: inside the hardware ranges)</td><td>no extreme poses, margin for errors in the model</td></tr>
 <tr><td>joints and link midpoints ≥ 20 mm above the mat</td><td>the arm never hits the table</td></tr>
 <tr><td>cup tip not below the mat surface</td><td>the cup may touch, never push into the table</td></tr>
-<tr><td>wrist and cup ≥ 100 mm from the base axis</td><td>no collision with the robot's own base and shoulder</td></tr>
+<tr><td>wrist ≥ 100 mm, flange and cup ≥ 210 mm from the base axis (200 mm measured on the robot + 10 mm)</td><td>no collision with the robot's own base and shoulder</td></tr>
 <tr><td>cup ≤ 480 mm from the shoulder, ≤ 350 mm high</td><td>stay away from the edge of the reach (singular, inaccurate)</td></tr>
 </table>
 <p>Collision avoidance follows from this: every pose of every planned path must pass every rule, and the vertical approach keeps
 the cup clear of the blocks. The joint moves (rest ↔ above the stack) are checked the same way along the straight line in joint space
 that MovJ follows. The <b>workspace</b> (<code>tools/plot_workspace.py</code>, <code>limites_seguros.m</code>) is drawn by Monte-Carlo sampling.
-Random joint angles in the safe ranges give cup positions, coloured by whether they pass the rules and lie in the task area.</p>
+Random joint angles in the safe ranges give cup positions, coloured by whether they pass the rules.</p>
 
 <h3>5.4 Camera calibration: the homography</h3>
 <p>The camera looks at a plane (the table). Between two planes a pinhole camera gives a <b>projective transformation</b>,
@@ -355,8 +355,11 @@ the minimum enclosing rectangle (<code>blob.MER</code>) gives the angle of the b
 so the angle is measured in the robot frame, correct even though the camera is slightly tilted.</p>
 
 <h3>5.8 Trajectory planning: waypoints and straight lines</h3>
-<p>Every path is three straight lines in Cartesian space, defined by four waypoints: the start, the point above it at
-<code>TRAVEL_Z</code>, the point above the goal, and the goal (<code>plan_path</code>). A straight line between two poses is</p>
+<p>Every path is a chain of straight lines in Cartesian space (<code>plan_path</code>): from the start straight up to
+<code>TRAVEL_Z</code>, across to the point above the goal, and straight down to the goal. The move across (<code>move_across</code>) swings
+around the base: the angle about the base axis and the distance from it change evenly from start to end, the shorter way round,
+with one straight line per 10° of turn. A straight line across could cut close to the base on its way to a block on the other side;
+this way the cup never comes closer to the base than the nearer of its two ends. A straight line between two poses is</p>
 <div class="math">p(s) = p<sub>0</sub> + s · (p<sub>1</sub> − p<sub>0</sub>), &nbsp;&nbsp; 0 ≤ s ≤ 1</div>
 <p>For the collision check, the lines are sampled every 2&nbsp;mm (<code>points_along_path</code>) and every sample must pass the safety rules
 with a continuous joint solution (section&nbsp;5.2). Orientation is interpolated the same way, so if the stack is squared,
@@ -370,7 +373,7 @@ that MovJ follows. The toolbox's <code>jtraj</code> generates that line with a q
 <tr><td><code>MovJ</code></td><td>Straight line in joint space: every joint starts and stops together. The tool path is a curve.</td>
     <td>Rest pose ↔ above the stack, high above everything.</td></tr>
 <tr><td><code>MovL</code></td><td>Straight line in Cartesian space: the controller solves the inverse kinematics along the line.</td>
-    <td>Every line of every path (up, across, down), where the exact path matters.</td></tr>
+    <td>Every line of every path (up, the lines across, down), where the exact path matters.</td></tr>
 </table>
 <p>The controller generates the speed profile of each move itself (acceleration-limited start and stop, scaled by
 <code>SpeedFactor</code> = <code>robot_speed_percent</code>). DobotTCP waits after every move until the robot reports idle (<code>RobotMode</code> 5) and its
@@ -402,8 +405,8 @@ Repeat at other poses with <code>tools/read_robot_state.py</code>.</li>
 chosen with the model (cup at about (221, −126, 179)&nbsp;mm, beside the mat).</li>
 <li><b>block_height_mm</b> and <b>block_width_mm</b>: measure the blocks (now 25&nbsp;mm and 40&nbsp;mm). The height sets how far the
 cup goes down; the width sets how far blocks must lie from the stack position (the program stops if a block lies on the stack spot).</li>
-<li><b>position_xy_mm</b> of the stack: (100, 250)&nbsp;mm is the corner of the task area nearest the robot, which the model accepts.
-Points closer to the base fail at travel height (joint limits with the cup pointing down).</li>
+<li><b>position_xy_mm</b> of the stack: (100, 250)&nbsp;mm is accepted by the model at travel height and at every level of the stack.
+Check a new position by running the simulation: the plan stops with the reason if any pose of any path is unsafe.</li>
 <li><b>VACUUM_TOOL_OUTPUT</b> (in <code>settings.py</code>): test with <code>tools/suction_test.py</code>.</li>
 <li>Start with a low <code>robot_speed_percent</code> (20&nbsp;%) and raise it once the task runs reliably.</li>
 <li>Optional: set <code>"square_the_stack": true</code> and choose <code>orientation_deg</code>. If the blocks turn the wrong way, set <code>TURN_DIRECTION = −1</code> in <code>block_alignment.py</code>.</li>
@@ -411,7 +414,8 @@ Points closer to the base fail at travel height (joint limits with the cup point
 <div class="safe"><b>What has been tested.</b> Vision on a real camera-1 picture, the full plan with every safety check, and the task steps
 against the fake robot. On the real robot: the move to the rest pose, the joint move above the stack, the pose reading with <code>GetPose</code>,
 and that the firmware rejects ServoP/ServoJ. The MovL paths use the same commands as the earlier lab scripts, but the full task has not yet run on the robot.</div>
-<p><b>Known limits.</b> Blocks must lie inside the task area (X −250…150&nbsp;mm, Y 180…450&nbsp;mm) and must not touch each other, because touching blocks merge into one blob.
+<p><b>Known limits.</b> Blocks may lie anywhere the camera sees, as long as every path to them passes the safety rules
+(the plan says which point fails and why). They must not touch each other, because touching blocks merge into one blob.
 The mat must be the largest green area in the picture. The vision thresholds (TUNE values) may need adjusting under different light.</p>
 
 </body>

@@ -103,9 +103,6 @@ def stop_if_blocks_are_wrong(block_positions):
         sys.exit(f"Expected {settings.NUMBER_OF_BLOCKS} blocks: check the picture, and the vision values "
                  "and number_of_blocks in parameters.json")
     for number, (x, y) in enumerate(block_positions, start=1):
-        if not robot_model.is_in_task_area(x, y):
-            sys.exit(f"Block {number} at ({x:.0f}, {y:.0f}) is outside the task area "
-                     f"X {settings.TASK_AREA_X}, Y {settings.TASK_AREA_Y}: move it closer")
         # two squares can only touch when their centres are closer than their diagonal
         if math.dist((x, y), settings.STACK_POSITION_XY) < math.sqrt(2) * settings.BLOCK_WIDTH:
             sys.exit(f"Block {number} at ({x:.0f}, {y:.0f}) lies where the stack is built "

@@ -48,7 +48,8 @@ def broken_safety_rules(q_deg):
     q_deg = np.asarray(q_deg, dtype=float)
     points = arm_points(q_deg)
     joints_and_link_middles = np.vstack([points[:6], (points[:-1] + points[1:]) / 2])
-    wrist_and_cup = points[4:]
+    wrist = points[4]
+    flange_and_cup = points[5:]
     cup_tip = points[6]
     low, high = np.array(settings.SAFE_JOINT_LIMITS).T
 
@@ -61,7 +62,8 @@ def broken_safety_rules(q_deg):
         broken.append("cup inside the mat")
     if cup_tip[2] > settings.MAX_CUP_HEIGHT:
         broken.append("cup too high")
-    if np.any(np.hypot(wrist_and_cup[:, 0], wrist_and_cup[:, 1]) < settings.MIN_RADIUS):
+    if (np.hypot(wrist[0], wrist[1]) < settings.MIN_RADIUS
+            or np.any(np.hypot(flange_and_cup[:, 0], flange_and_cup[:, 1]) < settings.MIN_CUP_RADIUS)):
         broken.append("too close to the base")
     if np.linalg.norm(cup_tip - SHOULDER) > settings.MAX_REACH:
         broken.append("out of reach")
@@ -81,19 +83,21 @@ def find_safe_joint_angles(x, y, z, q_seed=None, attempts=30):
     reasons = ["no joint angles reach it with the cup pointing down"]
     for attempt in range(attempts):
         if attempt == 0 and q_seed is not None:
-            q_start = np.radians(q_seed)
+            # from the seed only, with time to converge: the solver's own random restarts
+            # can land in the mirrored arm configuration, which a path check reports as a flip
+            solution = ROBOT.ikine_LM(cup_tip_target, q0=np.radians(q_seed), mask=ignore_turn_about_z,
+                                      joint_limits=True, ilimit=300, slimit=1)
         else:
-            q_start = random.uniform(-np.pi, np.pi, 6)
-        solution = ROBOT.ikine_LM(cup_tip_target, q0=q_start, mask=ignore_turn_about_z, joint_limits=True)
+            solution = ROBOT.ikine_LM(cup_tip_target, q0=random.uniform(-np.pi, np.pi, 6),
+                                      mask=ignore_turn_about_z, joint_limits=True)
         if not solution.success:
             continue
         q = (np.degrees(solution.q) + 180) % 360 - 180          # wrap to [-180, 180)
+        if q_seed is not None:
+            # J1 can turn ±360: take the J1 angle nearest the seed, so a path that crosses
+            # ±180 keeps turning the same way instead of looking like a 360 degree flip
+            q[0] = q_seed[0] + (q[0] - q_seed[0] + 180) % 360 - 180
         reasons = broken_safety_rules(q)
         if not reasons:
             return q, []
     return None, reasons
-
-
-def is_in_task_area(x, y):
-    return (settings.TASK_AREA_X[0] <= x <= settings.TASK_AREA_X[1]
-            and settings.TASK_AREA_Y[0] <= y <= settings.TASK_AREA_Y[1])

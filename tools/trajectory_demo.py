@@ -1,7 +1,7 @@
 """Part 2 on its own: move the cup from a start point to a goal point along a safe path.
 
 Plan:  rest pose -> joint move (MovJ) to the start -> straight-line moves (MovL):
-       straight up to TRAVEL_Z -> across -> straight down to the goal.
+       straight up to TRAVEL_Z -> across, swinging around the base -> straight down to the goal.
 Every pose is checked with the robot model before anything moves.
 
 Run:  py trajectory_demo.py --goal -100 300 120                        (simulation, fake robot)
