@@ -20,9 +20,15 @@ def pixel_to_robot(H, u, v):
     return float(x), float(y)
 
 
+def robot_to_pixel(H, x, y):
+    point = np.array([[[x, y]]], dtype=np.float32)
+    u, v = cv2.perspectiveTransform(point, np.linalg.inv(H))[0, 0]
+    return float(u), float(v)
+
+
 def obstacle_on_table(obstacle, H):
-    """A circle (x, y, radius) in mm around the obstacle, reaching its bounding box's farthest corner."""
-    corners = [pixel_to_robot(H, u, v) for u in (obstacle.u_min, obstacle.u_max) for v in (obstacle.v_min, obstacle.v_max)]
-    x, y = pixel_to_robot(H, (obstacle.u_min + obstacle.u_max) / 2, (obstacle.v_min + obstacle.v_max) / 2)
-    radius = max(np.hypot(corner_x - x, corner_y - y) for corner_x, corner_y in corners)
-    return x, y, float(radius)
+    """The smallest circle (x, y, radius) in mm that holds the obstacle's outline. The outline is
+    turned into mm first, so the circle is right on the table even where the camera sees it at a slant."""
+    outline_pixels = np.float32(obstacle.outline_pixels).reshape(-1, 1, 2)
+    (x, y), radius = cv2.minEnclosingCircle(cv2.perspectiveTransform(outline_pixels, H))
+    return float(x), float(y), float(radius)

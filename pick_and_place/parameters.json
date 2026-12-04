@@ -1,6 +1,6 @@
 {
   "blocks": {
-    "number_of_blocks": 8,
+    "number_of_blocks": 3,
     "block_height_mm": 11,
     "block_width_mm": 40,
     "press_depth_mm": 4,
@@ -8,14 +8,15 @@
     "release_time_s": 0.5
   },
   "stack": {
-    "position_xy_mm": [-112, 250],
+    "position_xy_mm": [-300, 250],
     "orientation_deg": 0,
     "release_gap_mm": 5
   },
   "motion": {
     "rest_joint_angles_deg": [-10, 5, -110, 15, 90, 0],
     "min_travel_height_mm": 170,
-    "robot_speed_percent": 20
+    "robot_speed_percent": 20,
+    "obstacle_safety_margin_mm": 5
   },
   "vision": {
     "camera_index": 1,

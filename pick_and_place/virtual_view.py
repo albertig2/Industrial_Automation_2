@@ -1,7 +1,7 @@
 """Shows the virtual table while the task runs: the camera picture, and the arm, towers and obstacles in 3D.
 
 What the vision found is drawn over the table too: a cross per block, and a dashed circle per obstacle
-(the circle no part of the arm may cross, which is larger than the obstacle itself).
+(the obstacle plus the safety margin, which no part of the arm may cross).
 """
 import math
 
@@ -52,7 +52,7 @@ class VirtualView:
         for x, y in self.found_blocks:
             axes.scatter(x, y, settings.TABLE_Z, color="blue", marker="x", s=60)
         for x, y, radius in self.found_obstacles:
-            keep_clear = radius + settings.ARM_HALF_WIDTH + settings.OBSTACLE_MARGIN
+            keep_clear = radius + settings.OBSTACLE_MARGIN
             angle = np.linspace(0, 2 * math.pi, 48)
             axes.plot(x + keep_clear * np.cos(angle), y + keep_clear * np.sin(angle), settings.TABLE_Z,
                       color="firebrick", linestyle="--")

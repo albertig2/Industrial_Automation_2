@@ -136,7 +136,8 @@ def path_on_grid_around_obstacles(start_xy, goal_xy, obstacles):
     try:
         cells = planner.query(start=start_cell)
     except Exception:
-        raise UnsafePathError(f"no way around the obstacles from {np.round(start_xy)} to {np.round(goal_xy)}")
+        raise UnsafePathError(f"no way around the obstacles from ({start_xy[0]:.0f}, {start_xy[1]:.0f}) mm "
+                             f"to ({goal_xy[0]:.0f}, {goal_xy[1]:.0f}) mm")
     return [tuple(start_xy), *[(xs[column], ys[row]) for column, row in cells[1:-1]], tuple(goal_xy)]
 
 
@@ -191,7 +192,8 @@ def check_joint_move_is_safe(q_path, obstacles=()):
         if not arm_is_clear_of_obstacles(arm_points_from_above(q), obstacles):
             reasons.append("the arm would cross an obstacle")
         if reasons:
-            raise UnsafePathError(f"joint move through {np.round(q, 0)}: " + ", ".join(reasons))
+            angles = ", ".join(f"{angle:.0f}" for angle in q)
+            raise UnsafePathError(f"on the way through joint angles ({angles}) degrees, " + ", ".join(reasons))
 
 
 def follow_path(waypoints, robot):
@@ -202,6 +204,65 @@ def follow_path(waypoints, robot):
         if miss > settings.MAX_ARRIVAL_ERROR:
             raise RuntimeError(f"robot is {miss:.1f} mm from waypoint {np.round(waypoint[:3], 1)} "
                                f"(measured {np.round(measured[:3], 1)}): stopped the task")
+
+
+def show_planned_task(cup_paths, block_positions, left_out, obstacles):
+    """Shows the planned cup path in 3D and from above, with the arm at rest, the blocks (red if left
+    out), the stack, and each obstacle as a column with its safety margin. The robot doesn't wait for it."""
+    figure = plt.figure("Planned path", figsize=(15, 7))
+    figure.clear()
+    view_3d = figure.add_subplot(1, 2, 1, projection="3d")
+    top_view = figure.add_subplot(1, 2, 2)
+
+    for label, points in cup_paths:
+        # Dashed, as the way back to rest runs over the way out
+        style = "--" if label == "back to rest" else "-"
+        line, = view_3d.plot(*points.T, style, label=label, linewidth=2)
+        top_view.plot(points[:, 0], points[:, 1], style, color=line.get_color(), linewidth=2)
+    arm_at_rest = np.vstack([[0, 0, 0], robot_model.arm_points(settings.REST_JOINT_ANGLES)])
+    view_3d.plot(*arm_at_rest.T, "o-", color="black", linewidth=3, label="arm at rest")
+    top_view.plot(arm_at_rest[:, 0], arm_at_rest[:, 1], "o-", color="black", linewidth=3)
+
+    for number, (x, y) in enumerate(block_positions, start=1):
+        colour = "red" if number in left_out else "green"
+        view_3d.scatter(x, y, settings.TABLE_Z + settings.BLOCK_HEIGHT, color=colour, marker="s", s=60)
+        view_3d.text(x, y, settings.TABLE_Z + settings.BLOCK_HEIGHT + 15, f"block {number}", color=colour)
+        top_view.plot(x, y, "s", color=colour, markersize=9)
+        top_view.annotate(f"block {number}", (x, y), textcoords="offset points", xytext=(8, 8), color=colour)
+    view_3d.scatter(*settings.STACK_POSITION_XY, settings.TABLE_Z, color="blue", marker="x", s=80, label="stack")
+    top_view.plot(*settings.STACK_POSITION_XY, "bx", markersize=12, markeredgewidth=2)
+
+    # The obstacles count as reaching up forever, so they are drawn up past the travel height
+    angle = np.linspace(0, 2 * math.pi, 48)
+    for x, y, radius in obstacles:
+        around, height = np.meshgrid(angle, [settings.TABLE_Z, settings.TRAVEL_Z])
+        view_3d.plot_surface(x + radius * np.cos(around), y + radius * np.sin(around), height,
+                             color="firebrick", alpha=0.35)
+        margin = radius + settings.OBSTACLE_MARGIN
+        view_3d.plot(x + margin * np.cos(angle), y + margin * np.sin(angle), settings.TABLE_Z,
+                     color="firebrick", linestyle="--")
+        top_view.add_patch(plt.Circle((x, y), radius, color="firebrick", alpha=0.6))
+        top_view.add_patch(plt.Circle((x, y), margin, fill=False, color="firebrick", linestyle="--"))
+    top_view.add_patch(plt.Circle((0, 0), settings.MIN_CUP_RADIUS, color="grey", alpha=0.2))
+    top_view.plot(0, 0, "k^", markersize=10)
+
+    view_3d.set_xlabel("X (mm)"); view_3d.set_ylabel("Y (mm)"); view_3d.set_zlabel("Z (mm)")
+    view_3d.set_aspect("equal")
+    view_3d.legend(fontsize=8, loc="upper left")
+    view_3d.set_title("Planned path of the cup (every point checked safe)")
+    top_view.set_xlabel("X (mm)"); top_view.set_ylabel("Y (mm)")
+    top_view.set_aspect("equal"); top_view.grid(True)
+    top_view.set_title(f"Seen from above (dashed: the {settings.OBSTACLE_MARGIN:g} mm safety margin, "
+                       "grey: too close to the base)")
+    figure.tight_layout()
+    plt.show(block=False)
+    plt.pause(0.5)
+
+
+def keep_plot_windows_open():
+    """Waits until the plot windows are closed, so they can still be turned and zoomed after the run."""
+    plt.ioff()
+    plt.show()
 
 
 def plot_planned_paths(paths, block_positions):

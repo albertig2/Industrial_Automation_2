@@ -2,6 +2,8 @@
 
 cv2.imread and cv2.imwrite fail on paths with letters like "ó", so files go through numpy instead.
 """
+import os
+
 import cv2
 import numpy as np
 
@@ -34,4 +36,13 @@ def save_image(path, image):
     if ok:
         data.tofile(path)
     return ok
+
+
+def open_in_image_viewer(path):
+    """Opens the picture in the Windows image viewer. The program goes on without waiting for it."""
+    try:
+        os.startfile(path)
+    except OSError as problem:
+        # Not seeing the picture is no reason to stop the robot
+        print(f"Could not open {path}: {problem}")
 

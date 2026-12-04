@@ -10,6 +10,8 @@ PARAMETERS_FILE = Path(__file__).resolve().parent / "parameters.json"
 CALIBRATION_FILE = PROJECT_FOLDER / "calibration" / "calibration.json"
 LAST_IMAGE_FILE = Path(__file__).resolve().parent / "last_image.jpg"
 LAST_VIRTUAL_IMAGE_FILE = Path(__file__).resolve().parent / "last_virtual_image.jpg"
+FOUND_IMAGE_FILE = Path(__file__).resolve().parent / "found_image.jpg"
+VIRTUAL_FOUND_IMAGE_FILE = Path(__file__).resolve().parent / "virtual_found_image.jpg"
 
 ROBOT_IP = "192.168.5.1"
 DASHBOARD_PORT = 29999
@@ -35,7 +37,6 @@ MIN_CUP_RADIUS = MEASURED_MIN_CUP_RADIUS + 10
 MAX_REACH_FROM_SHOULDER = 480
 MAX_ARRIVAL_ERROR = 2.0
 MAX_FAILED_PICKS = 3
-OBSTACLE_MARGIN = 15
 # Estimate: the E6's links are about 80 mm wide. Measure it in the lab.
 ARM_HALF_WIDTH = 40
 PLANNING_GRID_CELL = 10
@@ -62,6 +63,8 @@ RELEASE_GAP = _stack["release_gap_mm"]
 
 REST_JOINT_ANGLES = _motion["rest_joint_angles_deg"]
 ROBOT_SPEED_PERCENT = _motion["robot_speed_percent"]
+# No part of the arm comes closer than this to the circle around an obstacle
+OBSTACLE_MARGIN = _motion["obstacle_safety_margin_mm"]
 TRAVEL_Z = max(_motion["min_travel_height_mm"],
                TABLE_Z + NUMBER_OF_BLOCKS * BLOCK_HEIGHT + TOOL_LENGTH + CLEARANCE_ABOVE_STACK)
 
