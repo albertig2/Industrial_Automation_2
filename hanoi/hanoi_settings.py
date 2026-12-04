@@ -31,8 +31,6 @@ MIN_PIN_SPACING = max(PLATE_WIDTHS) * math.sqrt(2) + 10
 # it is set here for this task.
 settings.TRAVEL_Z = max(_parameters["min_travel_height_mm"], settings.TABLE_Z + NUMBER_OF_PLATES * PLATE_HEIGHT
                         + settings.TOOL_LENGTH + settings.CLEARANCE_ABOVE_STACK)
-# A square the vision finds counts as a plate if its side is this close to the plate's width
-PLATE_SIZE_TOLERANCE = 0.15
 
 VIRTUAL_PLATES = _parameters["virtual_table"]["plates"]  # x, y, angle of the edges, smallest plate first
 VIRTUAL_OBSTACLES = _parameters["virtual_table"]["obstacles"]  # x, y, radius

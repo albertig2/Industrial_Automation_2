@@ -1,5 +1,5 @@
 {
-  "plate_widths_mm": [30, 40, 50],
+  "plate_widths_mm": [30, 40, 65],
   "plate_height_mm": 10,
   "min_travel_height_mm": 170,
   "virtual_table": {

@@ -142,7 +142,7 @@ class TableEditor:
 
         for x, y, radius in self.obstacles:
             axes.add_patch(plt.Circle((x, y), radius, color="firebrick"))
-            keep_clear = radius + settings.ARM_HALF_WIDTH + settings.OBSTACLE_MARGIN
+            keep_clear = radius + settings.OBSTACLE_MARGIN
             axes.add_patch(plt.Circle((x, y), keep_clear, fill=False, color="firebrick", linestyle="--"))
         for x, y, blocks, angle in self.towers:
             colour = "white" if self.robot_can_pick(x, y, angle) else "red"

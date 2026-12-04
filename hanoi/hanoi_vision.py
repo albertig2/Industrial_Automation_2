@@ -1,5 +1,5 @@
-"""Finding the plates spread on the mat: the pick-and-place vision finds the squares, and each
-square's side in mm says which plate it is."""
+"""Finding the plates spread on the mat: the pick-and-place vision finds the squares, and they are
+sorted by their side in mm to say which plate each one is."""
 import math
 import sys
 from typing import NamedTuple
@@ -30,34 +30,23 @@ def side_on_table(block, H):
     return math.dist(start, end)
 
 
-def which_plate(side):
-    """The plate whose width is closest to side, or None if no plate is close enough."""
-    plate = int(np.argmin([abs(side - width) for width in hanoi_settings.PLATE_WIDTHS]))
-    width = hanoi_settings.PLATE_WIDTHS[plate]
-    return plate if abs(side - width) <= hanoi_settings.PLATE_SIZE_TOLERANCE * width else None
-
-
 def find_plates_and_obstacles(image_bgr, H):
-    """Returns the plates, largest first, and the obstacles. Stops if it doesn't find exactly one
-    of each plate."""
+    """Returns the plates, largest first, and the obstacles. The squares are sorted by their measured
+    side from small to large, so the smallest is plate 0, whatever their exact size. Stops if it
+    doesn't find one square for each plate."""
     blocks, obstacles_in_image = vision.find_blocks_and_obstacles(image_bgr)
     obstacles = [coordinates.obstacle_on_table(obstacle, H) for obstacle in obstacles_in_image]
-    plates = []
-    for block in blocks:
-        x, y = coordinates.pixel_to_robot(H, block.u, block.v)
-        side = side_on_table(block, H)
-        plate = which_plate(side)
-        if plate is None:
-            sys.exit(f"The square at ({x:.0f}, {y:.0f}) mm is {side:.0f} mm wide, which is none of the plates "
-                     f"{hanoi_settings.PLATE_WIDTHS} mm")
-        plates.append(PlateOnTable(plate, x, y, side, block_alignment.rotation_to_square_the_stack(block, H)))
-
-    found = sorted(plate.plate for plate in plates)
-    if found != list(range(hanoi_settings.NUMBER_OF_PLATES)):
-        widths = [hanoi_settings.PLATE_WIDTHS[plate] for plate in found]
-        sys.exit(f"Expected one plate of each size {hanoi_settings.PLATE_WIDTHS} mm, found {widths} mm: "
+    if len(blocks) != hanoi_settings.NUMBER_OF_PLATES:
+        sys.exit(f"Expected {hanoi_settings.NUMBER_OF_PLATES} plates, found {len(blocks)} square(s): "
                  "spread the plates out so none touch, and check the picture")
-    return sorted(plates, key=lambda plate: plate.plate, reverse=True), obstacles
+
+    blocks_small_to_large = sorted(blocks, key=lambda block: side_on_table(block, H))
+    plates = []
+    for plate, block in enumerate(blocks_small_to_large):
+        x, y = coordinates.pixel_to_robot(H, block.u, block.v)
+        plates.append(PlateOnTable(plate, x, y, side_on_table(block, H),
+                                   block_alignment.rotation_to_square_the_stack(block, H)))
+    return plates[::-1], obstacles
 
 
 def print_found_plates_and_obstacles(plates, obstacles):
