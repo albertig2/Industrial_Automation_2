@@ -1,6 +1,5 @@
 """The only module that sends commands to the Dobot E6. Every move waits until the robot has arrived."""
 import numpy as np
-from DobotTCP import Dobot
 
 import settings
 
@@ -14,6 +13,8 @@ class RealRobot:
     the feedback port first hands over old packets."""
 
     def __init__(self):
+        # Imported here so the virtual robot also runs where DobotTCP isn't installed
+        from DobotTCP import Dobot
         self.dobot = Dobot(ip=settings.ROBOT_IP, port=settings.DASHBOARD_PORT)
         self.dobot.Connect()
         if self.dobot.connection is None:

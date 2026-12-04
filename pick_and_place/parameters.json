@@ -1,6 +1,6 @@
 {
   "blocks": {
-    "number_of_blocks": 4,
+    "number_of_blocks": 8,
     "block_height_mm": 11,
     "block_width_mm": 40,
     "press_depth_mm": 4,
@@ -22,6 +22,13 @@
     "block_area_pixels": [300, 5000],
     "mat_hue_range": [60, 110],
     "mat_min_saturation": 50,
-    "cleanup_size_pixels": 5
+    "cleanup_size_pixels": 5,
+    "min_obstacle_area_pixels": 300
+  },
+  "virtual_table": {
+    "use_virtual_robot": true,
+    "towers": [[-142, 373, 1, 0], [-256, 298, 1, 0], [-204, 281, 1, 0], [-309, 212, 1, 0], [-359, 336, 1, 0], [-280, 453, 1, 0], [-140, 466, 1, 0], [-289, 41, 1, 0]],
+    "obstacles": [[-196, 139, 20]],
+    "first_pick_fails": false
   }
 }

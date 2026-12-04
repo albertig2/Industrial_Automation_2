@@ -1,0 +1,18 @@
+[project]
+name = "industrial-automation-2"
+version = "0.1.0"
+description = "Pick and place with the Dobot Magician E6: ITBA Automación Industrial final exam"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "numpy",
+    "matplotlib",
+    "opencv-python",
+    "machinevision-toolbox-python",
+    "roboticstoolbox-python",
+    "spatialmath-python",
+    "DobotTCP",
+]
+
+[tool.uv]
+# The scripts are run directly, not installed as a package
+package = false

@@ -1,2 +1,5 @@
 __pycache__/
 *.pyc
+.venv/
+.idea/
+pick_and_place/last_virtual_image.jpg

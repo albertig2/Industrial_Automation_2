@@ -16,15 +16,17 @@ in `Documentación/Examen Final Diciembre 2026.pdf`.
   - `robot_interface.py` is the only module that sends commands to the robot.
   - `vision.py`, `camera.py`, `coordinates.py` and `block_alignment.py` find the blocks, turn pixels into robot
     millimetres, and work out how much to turn each block so the stack ends up square.
+  - `virtual_table.py` is a made-up table and robot for testing without the lab, and `virtual_view.py` shows them
+    (camera picture, arm, towers, obstacles) while the task runs.
   - `settings.py` holds the fixed values (robot, tool, table, safety limits). `parameters.json` holds the task
     parameters, which are changed without touching the code.
 - `calibration/` has the camera calibration scripts, which write `calibration.json`. `calibrate_camera.py` is the
   original, where the points are jogged to and typed in; `calibrate_camera_2_0.py` lets the robot show the points.
   Keep both.
-- `tools/` has small scripts for testing one part on its own (suction, a single path, clicked points, the workspace).
+- `tools/` has small scripts for testing one part on its own (suction, a single path, clicked points, the workspace), and `place_virtual_objects.py` to set up the virtual table by clicking.
 - `matlab/` has the MATLAB model and workspace (Part 1).
-- `Documentación/` has the manuals and the project documentation. When the code changes, update
-  `documentation_source/project_documentation.html` to match.
+- `Documentación/` has the manuals and the project documentation. Only update
+  `documentation_source/project_documentation.html` (or the PDF) when asked to.
 - `archive/` has old scripts kept for reference. Don't change or use them.
 
 New code goes in the module it belongs to. A new module only when the code doesn't fit any of them.
@@ -46,7 +48,9 @@ New code goes in the module it belongs to. A new module only when the code doesn
 - Every pose of every move is checked with `robot_model.broken_safety_rules` before the robot moves. Keep it that way
   for any new motion.
 - The cup must stay at least `MIN_CUP_RADIUS` (210 mm) from the base axis; this was measured on the real robot.
-- There is no simulation mode: anything that runs `main.py` moves the real robot.
+- `"use_virtual_robot"` in `parameters.json` chooses the robot. With `true`, `virtual_table.py` draws a made-up
+  table as the camera picture and a virtual robot moves the blocks in it, so the whole program can be tested
+  without the lab. With `false`, running `main.py` moves the real robot.
 
 ## Git
 

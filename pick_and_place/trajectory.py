@@ -3,7 +3,13 @@
 The E6 firmware has no ServoP or ServoJ (see archive/scratch_scripts/probe_servo_commands.py),
 so we can't stream points to it. Each straight line of a path is one MovL instead, and every
 line is planned and checked before the robot moves.
+
+Obstacles are circles (x, y, radius) in mm. Their height is unknown, so they count as infinitely
+tall: seen from above, no part of the arm may cross one. The move across bends around them, and
+is a straight line otherwise.
 """
+import math
+
 import matplotlib.pyplot as plt
 import numpy as np
 import roboticstoolbox as rtb
@@ -13,6 +19,8 @@ import settings
 
 CHECK_SPACING = 2
 MAX_JOINT_JUMP = 10
+PLANNING_AREA_X = (-520, 320)
+PLANNING_AREA_Y = (-200, 620)
 
 
 class UnsafePathError(ValueError):
@@ -24,19 +32,125 @@ def cup_down_pose(x, y, z, rz=0):
     return np.array([x, y, z, rx, ry, rz], dtype=float)
 
 
-def plan_path(start_pose, goal_pose):
-    """Straight up to TRAVEL_Z, straight across, and straight down, so the cup never slides into other blocks."""
+def plan_path(start_pose, goal_pose, obstacles=()):
+    """Straight up to TRAVEL_Z, across, and straight down, so the cup never slides into other blocks."""
     start_pose, goal_pose = np.asarray(start_pose, float), np.asarray(goal_pose, float)
     above_start = start_pose.copy()
     above_start[2] = settings.TRAVEL_Z
     above_goal = goal_pose.copy()
     above_goal[2] = settings.TRAVEL_Z
+    around_obstacles = [cup_down_pose(x, y, settings.TRAVEL_Z, rz=goal_pose[5])
+                        for x, y in route_across(above_start[:2], above_goal[:2], obstacles)[1:-1]]
 
     waypoints = [start_pose]
-    for pose in [above_start, above_goal, goal_pose]:
+    for pose in [above_start, *around_obstacles, above_goal, goal_pose]:
         if not np.allclose(pose, waypoints[-1]):
             waypoints.append(pose)
     return np.array(waypoints)
+
+
+def distance_to_segment(point, start, end):
+    point, start, end = np.asarray(point, float), np.asarray(start, float), np.asarray(end, float)
+    along = end - start
+    fraction = np.clip(np.dot(point - start, along) / max(np.dot(along, along), 1e-9), 0, 1)
+    return np.linalg.norm(point - (start + fraction * along))
+
+
+def arm_is_clear_of_obstacles(arm_xy, obstacles, margin=settings.OBSTACLE_MARGIN):
+    """arm_xy is the arm seen from above, as the points from the base to the cup."""
+    for obstacle_x, obstacle_y, radius in obstacles:
+        for start, end in zip(arm_xy[:-1], arm_xy[1:]):
+            if distance_to_segment((obstacle_x, obstacle_y), start, end) < radius + settings.ARM_HALF_WIDTH + margin:
+                return False
+    return True
+
+
+def arm_points_from_above(q_deg):
+    return np.vstack([[0, 0], robot_model.arm_points(q_deg)[:, :2]])
+
+
+def arm_seen_from_above(cup_x, cup_y):
+    """Base, shoulder and cup, with the cup pointing down, worked out without the joint angles.
+    The arm's vertical plane touches a circle of radius L2 around the base axis, at the shoulder,
+    which is on the clockwise side in the arm's usual configuration. Only the planner uses this;
+    the path checks use the real joint positions."""
+    distance = math.hypot(cup_x, cup_y)
+    along = np.array([cup_x, cup_y]) / distance
+    clockwise = np.array([along[1], -along[0]])
+    shoulder_along = robot_model.L2 ** 2 / distance
+    shoulder_sideways = math.sqrt(robot_model.L2 ** 2 - shoulder_along ** 2)
+    shoulder = shoulder_along * along + shoulder_sideways * clockwise
+    return [(0, 0), tuple(shoulder), (cup_x, cup_y)]
+
+
+def cup_position_is_clear(x, y, obstacles, margin=settings.OBSTACLE_MARGIN):
+    """True if the whole arm, reaching for the cup at (x, y), keeps clear of the obstacles."""
+    return arm_is_clear_of_obstacles(arm_seen_from_above(x, y), obstacles, margin)
+
+
+def line_is_clear(start_xy, end_xy, obstacles, keep_away_from_base=False):
+    steps = max(int(math.dist(start_xy, end_xy) / CHECK_SPACING), 1)
+    for fraction in np.linspace(0, 1, steps + 1):
+        x, y = np.asarray(start_xy) + fraction * (np.asarray(end_xy) - np.asarray(start_xy))
+        if not cup_position_is_clear(x, y, obstacles):
+            return False
+        if keep_away_from_base and math.hypot(x, y) < settings.MIN_CUP_RADIUS:
+            return False
+    return True
+
+
+def route_across(start_xy, goal_xy, obstacles):
+    """The xy points of the move across at TRAVEL_Z: the straight line if it is clear, otherwise
+    the shortest way around the obstacles, as few straight lines as possible."""
+    for x, y in (start_xy, goal_xy):
+        if not cup_position_is_clear(x, y, obstacles):
+            raise UnsafePathError(f"the arm reaching ({x:.0f}, {y:.0f}) mm would cross an obstacle")
+    if line_is_clear(start_xy, goal_xy, obstacles):
+        return [tuple(start_xy), tuple(goal_xy)]
+    return fewest_straight_lines(path_on_grid_around_obstacles(start_xy, goal_xy, obstacles), obstacles)
+
+
+def path_on_grid_around_obstacles(start_xy, goal_xy, obstacles):
+    """Shortest path between grid cells where the arm keeps clear of the obstacles, the cup keeps
+    clear of the base, and the cup is within reach, found with the Robotics Toolbox's distance
+    transform planner."""
+    cell = settings.PLANNING_GRID_CELL
+    xs = np.arange(PLANNING_AREA_X[0], PLANNING_AREA_X[1] + cell, cell)
+    ys = np.arange(PLANNING_AREA_Y[0], PLANNING_AREA_Y[1] + cell, cell)
+    x, y = np.meshgrid(xs, ys)
+    cup_height_above_shoulder = settings.TRAVEL_Z - settings.TOOL_LENGTH - robot_model.SHOULDER[2]
+    reach_at_travel_height = math.sqrt(settings.MAX_REACH_FROM_SHOULDER ** 2 - cup_height_above_shoulder ** 2)
+    blocked = (np.hypot(x, y) < settings.MIN_CUP_RADIUS + cell) | (np.hypot(x, y) > reach_at_travel_height - cell)
+    for row, column in zip(*np.nonzero(~blocked)):
+        # One cell wider than needed, so the lines between neighbouring cells stay clear too
+        if not cup_position_is_clear(x[row, column], y[row, column], obstacles, settings.OBSTACLE_MARGIN + cell):
+            blocked[row, column] = True
+
+    def grid_cell(point):
+        return int(round((point[0] - xs[0]) / cell)), int(round((point[1] - ys[0]) / cell))
+
+    start_cell, goal_cell = grid_cell(start_xy), grid_cell(goal_xy)
+    blocked[start_cell[1], start_cell[0]] = blocked[goal_cell[1], goal_cell[0]] = False
+    planner = rtb.DistanceTransformPlanner(blocked)
+    planner.plan(goal=goal_cell)
+    try:
+        cells = planner.query(start=start_cell)
+    except Exception:
+        raise UnsafePathError(f"no way around the obstacles from {np.round(start_xy)} to {np.round(goal_xy)}")
+    return [tuple(start_xy), *[(xs[column], ys[row]) for column, row in cells[1:-1]], tuple(goal_xy)]
+
+
+def fewest_straight_lines(points, obstacles):
+    """From each kept point, jump to the farthest later point that can be reached in a clear straight line."""
+    kept, current = [points[0]], 0
+    while current < len(points) - 1:
+        farthest = len(points) - 1
+        while farthest > current + 1 and not line_is_clear(points[current], points[farthest], obstacles,
+                                                           keep_away_from_base=True):
+            farthest -= 1
+        kept.append(points[farthest])
+        current = farthest
+    return kept
 
 
 def points_along_path(waypoints):
@@ -54,7 +168,7 @@ def plan_joint_move(q_start, q_goal):
     return rtb.jtraj(np.asarray(q_start, float), np.asarray(q_goal, float), 50).q
 
 
-def check_path_is_safe(waypoints, q_start):
+def check_path_is_safe(waypoints, q_start, obstacles=()):
     """Returns the joint angles at the end of the path. Each solution seeds the next, so the arm
     keeps one configuration along the path, as it does in a MovL."""
     q_previous = np.asarray(q_start, float)
@@ -63,15 +177,19 @@ def check_path_is_safe(waypoints, q_start):
         q, reasons = robot_model.find_safe_joint_angles(x, y, z, q_seed=q_previous)
         if q is None:
             raise UnsafePathError(where + ", ".join(reasons))
+        if not arm_is_clear_of_obstacles(arm_points_from_above(q), obstacles):
+            raise UnsafePathError(where + "the arm would cross an obstacle")
         if np.abs(q[:5] - q_previous[:5]).max() > MAX_JOINT_JUMP:  # joint 6 only spins the cup
             raise UnsafePathError(where + "the arm would have to flip to another configuration")
         q_previous = q
     return q_previous
 
 
-def check_joint_move_is_safe(q_path):
+def check_joint_move_is_safe(q_path, obstacles=()):
     for q in q_path:
         reasons = robot_model.broken_safety_rules(q)
+        if not arm_is_clear_of_obstacles(arm_points_from_above(q), obstacles):
+            reasons.append("the arm would cross an obstacle")
         if reasons:
             raise UnsafePathError(f"joint move through {np.round(q, 0)}: " + ", ".join(reasons))
 

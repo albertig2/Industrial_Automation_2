@@ -9,6 +9,7 @@ PROJECT_FOLDER = Path(__file__).resolve().parent.parent
 PARAMETERS_FILE = Path(__file__).resolve().parent / "parameters.json"
 CALIBRATION_FILE = PROJECT_FOLDER / "calibration" / "calibration.json"
 LAST_IMAGE_FILE = Path(__file__).resolve().parent / "last_image.jpg"
+LAST_VIRTUAL_IMAGE_FILE = Path(__file__).resolve().parent / "last_virtual_image.jpg"
 
 ROBOT_IP = "192.168.5.1"
 DASHBOARD_PORT = 29999
@@ -34,11 +35,16 @@ MIN_CUP_RADIUS = MEASURED_MIN_CUP_RADIUS + 10
 MAX_REACH_FROM_SHOULDER = 480
 MAX_ARRIVAL_ERROR = 2.0
 MAX_FAILED_PICKS = 3
+OBSTACLE_MARGIN = 15
+# Estimate: the E6's links are about 80 mm wide. Measure it in the lab.
+ARM_HALF_WIDTH = 40
+PLANNING_GRID_CELL = 10
 
 with open(PARAMETERS_FILE, encoding="utf-8") as file:
     _parameters = json.load(file)
 _blocks, _stack = _parameters["blocks"], _parameters["stack"]
 _motion, _vision = _parameters["motion"], _parameters["vision"]
+_virtual = _parameters["virtual_table"]
 
 NUMBER_OF_BLOCKS = _blocks["number_of_blocks"]
 BLOCK_HEIGHT = _blocks["block_height_mm"]
@@ -47,6 +53,8 @@ PRESS_DEPTH = _blocks["press_depth_mm"]
 GRIP_TIME = _blocks["grip_time_s"]
 RELEASE_TIME = _blocks["release_time_s"]
 PICK_HEIGHT = TABLE_Z + BLOCK_HEIGHT + TOOL_LENGTH - PRESS_DEPTH
+# A carried block reaches this far from the cup's centre line, around a corner
+CARRIED_BLOCK_RADIUS = BLOCK_WIDTH * 2 ** 0.5 / 2
 
 STACK_POSITION_XY = tuple(_stack["position_xy_mm"])
 STACK_ORIENTATION = _stack["orientation_deg"]
@@ -62,6 +70,12 @@ BLOCK_AREA_PIXELS = tuple(_vision["block_area_pixels"])
 MAT_HUE_RANGE = tuple(_vision["mat_hue_range"])  # OpenCV hue scale, 0-180
 MAT_MIN_SATURATION = _vision["mat_min_saturation"]
 CLEANUP_SIZE = _vision["cleanup_size_pixels"]
+MIN_OBSTACLE_AREA_PIXELS = _vision["min_obstacle_area_pixels"]
+
+USE_VIRTUAL_ROBOT = _virtual["use_virtual_robot"]
+VIRTUAL_TOWERS = _virtual["towers"]  # x, y, number of blocks, angle of the edges
+VIRTUAL_OBSTACLES = _virtual["obstacles"]  # x, y, radius
+VIRTUAL_FIRST_PICK_FAILS = _virtual["first_pick_fails"]
 
 
 def place_height(level):
