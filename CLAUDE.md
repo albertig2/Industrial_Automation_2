@@ -20,6 +20,11 @@ in `Documentación/Examen Final Diciembre 2026.pdf`.
     (camera picture, arm, towers, obstacles) while the task runs.
   - `settings.py` holds the fixed values (robot, tool, table, safety limits). `parameters.json` holds the task
     parameters, which are changed without touching the code.
+- `hanoi/` solves the Tower of Hanoi with three square plates (30, 40 and 50 mm wide, 10 mm tall), reusing the
+  `pick_and_place/` modules. `place_pins.py` sets the three pins by clicking them on a camera picture and saves
+  them to `pins.json`. `main.py` takes a picture of the plates spread on the mat, recognises each one by its size,
+  stacks them squarely on pin 1, and then moves the tower to pin 3. `virtual_hanoi.py` is its virtual table, used
+  when `"use_virtual_robot"` is `true`.
 - `calibration/` has the camera calibration scripts, which write `calibration.json`. `calibrate_camera.py` is the
   original, where the points are jogged to and typed in; `calibrate_camera_2_0.py` lets the robot show the points.
   Keep both.

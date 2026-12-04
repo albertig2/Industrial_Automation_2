@@ -1,0 +1,9 @@
+{
+  "plate_widths_mm": [30, 40, 50],
+  "plate_height_mm": 10,
+  "min_travel_height_mm": 170,
+  "virtual_table": {
+    "plates": [[-380, 160, 20], [-100, 400, -30], [60, 300, 10]],
+    "obstacles": []
+  }
+}

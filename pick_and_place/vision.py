@@ -17,6 +17,7 @@ class BlockInImage(NamedTuple):
     u: float
     v: float
     angle: float
+    side_pixels: float
 
 
 class ObstacleInImage(NamedTuple):
@@ -57,7 +58,8 @@ def find_blocks_and_obstacles(image_bgr):
         if blob.touch or blob.area < settings.MIN_OBSTACLE_AREA_PIXELS:
             continue
         if looks_like_a_block(blob):
-            blocks.append(BlockInImage(u=float(blob.uc + u_min), v=float(blob.vc + v_min), angle=float(blob.MER[4])))
+            blocks.append(BlockInImage(u=float(blob.uc + u_min), v=float(blob.vc + v_min), angle=float(blob.MER[4]),
+                                       side_pixels=float(blob.MER[2] + blob.MER[3]) / 2))
         else:
             blob_u_min, blob_u_max, blob_v_min, blob_v_max = blob.bbox
             obstacles.append(ObstacleInImage(u_min=float(blob_u_min + u_min), u_max=float(blob_u_max + u_min),

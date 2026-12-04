@@ -3,3 +3,4 @@ __pycache__/
 .venv/
 .idea/
 pick_and_place/last_virtual_image.jpg
+hanoi/last_virtual_image.jpg

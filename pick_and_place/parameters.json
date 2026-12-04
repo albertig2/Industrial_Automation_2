@@ -26,7 +26,7 @@
     "min_obstacle_area_pixels": 300
   },
   "virtual_table": {
-    "use_virtual_robot": true,
+    "use_virtual_robot": false,
     "towers": [[-142, 373, 1, 0], [-256, 298, 1, 0], [-204, 281, 1, 0], [-309, 212, 1, 0], [-359, 336, 1, 0], [-280, 453, 1, 0], [-140, 466, 1, 0], [-289, 41, 1, 0]],
     "obstacles": [[-196, 139, 20]],
     "first_pick_fails": false
